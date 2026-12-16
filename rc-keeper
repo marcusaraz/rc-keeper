@@ -295,7 +295,9 @@ def write_tmux_conf():
         "set -g history-limit 5000\n"
         "set -g remain-on-exit off\n"
         "set -g exit-empty on\n"
-        "set -g status off\n",
+        "set -g status off\n"
+        # Ok tuşları (ESC [ B) parça parça gelirse tek başına Esc sanılmasın; soru ekranında Esc = çık.
+        "set -s escape-time 300\n",
         encoding="utf-8",
     )
 
@@ -1028,7 +1030,11 @@ def cmd_status(args):
             "service_pid": launchctl_status(),
             "ready": ready, "reason": why,
             "last_tick": st.get("last_tick"),
+            "version": VERSION,
             "max_sessions": cfg["max_sessions"],
+            "max_age_days": cfg["max_age_days"],
+            "live": sum(1 for r in rows.values() if r["state"] == "canlı"),
+            "others_live": len(facts["others_live"]),
             "sessions": sorted(rows.values(), key=lambda r: -(r["last_activity"] or 0)),
             "pending_actions": [{"action": a, "sid": s, "reason": r} for a, s, r in actions],
         }
@@ -1042,6 +1048,61 @@ def cmd_status(args):
     print("Araçta canlı: %d/%d · uygulamalarda canlı: %d" % (live, cfg["max_sessions"], len(facts["others_live"])))
     print()
     print_rows(rows, facts, st)
+
+
+# Menü çubuğu uygulamasının ve kullanıcının değiştirebileceği ayarlar: ad -> (tür, alt, üst)
+SETTABLE = {
+    "max_sessions": (int, 1, 50),
+    "max_age_days": (int, 0, 365),
+    "interval_seconds": (int, 15, 3600),
+    "restore_closed_app_sessions": (bool, None, None),
+    "chrome": ("bool?", None, None),
+    "permission_mode": ("mode?", None, None),
+}
+
+
+def parse_setting(key, raw):
+    kind, lo, hi = SETTABLE[key]
+    low = raw.strip().lower()
+    if kind is int:
+        try:
+            v = int(raw)
+        except ValueError:
+            raise SystemExit("%s bir tam sayı olmalı." % key)
+        if not lo <= v <= hi:
+            raise SystemExit("%s %d ile %d arasında olmalı." % (key, lo, hi))
+        return v
+    if low in ("null", "none", "varsayılan", "default") and kind != bool:
+        return None
+    if kind in (bool, "bool?"):
+        if low in ("true", "1", "yes", "evet", "on", "açık"):
+            return True
+        if low in ("false", "0", "no", "hayır", "off", "kapalı"):
+            return False
+        raise SystemExit("%s için true ya da false yazın." % key)
+    if raw not in ALLOWED_PERMISSION_MODES:
+        raise SystemExit("permission_mode şunlardan biri olmalı: %s ya da null."
+                         % ", ".join(sorted(ALLOWED_PERMISSION_MODES)))
+    return raw
+
+
+def cmd_config(args):
+    if args.key is None:
+        cfg = load_config()
+        print(json.dumps({k: cfg.get(k) for k in SETTABLE}, ensure_ascii=False, indent=2))
+        return
+    if args.key not in SETTABLE:
+        raise SystemExit("Bilinmeyen ayar: %s. Değiştirilebilenler: %s" % (args.key, ", ".join(SETTABLE)))
+    if args.value is None:
+        print(json.dumps(load_config().get(args.key), ensure_ascii=False))
+        return
+    v = parse_setting(args.key, args.value)
+    with Locked():
+        cfg = load_config()
+        cfg[args.key] = v
+        save_config(cfg)
+    log.info("Ayar değişti: %s = %s", args.key, json.dumps(v, ensure_ascii=False))
+    print("%s = %s (bir sonraki taramada geçerli)" % (args.key, json.dumps(v, ensure_ascii=False)))
 
 
 def cmd_attach(args):
@@ -1095,6 +1156,11 @@ def main():
     s = sub.add_parser("attach", help="araçtaki bir oturumun terminaline bağlan (soru ekranları için)")
     s.add_argument("session")
     s.set_defaults(func=cmd_attach)
+
+    s = sub.add_parser("config", help="ayarları göster ya da değiştir (ör. config max_sessions 12)")
+    s.add_argument("key", nargs="?")
+    s.add_argument("value", nargs="?")
+    s.set_defaults(func=cmd_config)
 
     s = sub.add_parser("logs", help="kayıtları göster")
     s.add_argument("-f", "--follow", action="store_true")

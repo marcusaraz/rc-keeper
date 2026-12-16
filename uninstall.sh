@@ -11,6 +11,16 @@ CONFIG_DIR="$HOME/.config/rc-keeper"
 STATE_DIR="$HOME/.local/state/rc-keeper"
 LOG_DIR="$HOME/Library/Logs/rc-keeper"
 
+# Menü çubuğu uygulaması: kapat, giriş öğesini sil, uygulamayı kaldır.
+APP_PATH="$(cat "$APP_DIR/app-path" 2>/dev/null || true)"
+pkill -x "RC Keeper" 2>/dev/null || true
+if [[ -n "$APP_PATH" && -d "$APP_PATH" ]]; then
+  "$APP_PATH/Contents/MacOS/RC Keeper" --unregister-login-item 2>/dev/null || true
+  rm -rf "$APP_PATH" && echo "Menü çubuğu uygulaması kaldırıldı."
+fi
+defaults delete local.rc-keeper.menubar 2>/dev/null || true
+rm -rf "${TMPDIR:-/tmp}/rc-keeper"
+
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Servis durduruldu." || true
 # bootout eşzamansız: servis tamamen inmeden dosyaları silersek yeniden yazabilir.
 for _ in $(seq 1 30); do

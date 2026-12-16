@@ -20,6 +20,22 @@ sekmesi) görünür tutan küçük bir macOS aracı.
   (en fazla 30 dakika).
 - Açılışta bir soru ekranında takılan oturumu öldürmez, `girdi bekliyor` olarak gösterir.
 
+## Menü çubuğu uygulaması
+
+`RC Keeper.app` menü çubuğunda (saatin yanında) bir telefon simgesi gösterir. Simgenin yanında
+`!` ile bir sayı varsa o kadar sohbet senin onayını bekliyor demektir. Tıklayınca:
+
+- telefonda kaç sohbet olduğu, hangilerini RC Keeper'ın, hangilerini Desktop'ın açık tuttuğu,
+- onay bekleyen sohbetler için **Cevapla…** düğmesi: Terminal'i açar, soruyu sen cevaplarsın,
+- her sohbet için menü: sabitle, durdur, yeniden başlat, asla açma, klasörü göster,
+- ayarlar: en fazla kaç sohbet, kaç günlük sohbetler, Mac açılınca simgeyi göster,
+- servisi durdur/başlat, kayıtları aç.
+
+Uygulama ince bir kabuktur: her şeyi `rc-keeper` komutuyla yapar (`status --json`, `pin`, `config` …).
+Uygulamayı kapatmak servisi durdurmaz. `install.sh`, Swift derleyicisi (Xcode ya da Command Line
+Tools) varsa uygulamayı derleyip `/Applications`'a kurar ve açar. Yalnızca derlemek için:
+`app/build-app.sh`. Uygulamasız kurulum: `RC_KEEPER_NO_APP=1 ./install.sh`.
+
 Seçim kuralı: en fazla 8 oturum, son 7 gün içinde mesajı olanlar, en son kullanılanlar önce.
 Sabitlenenler (`pin`) her zaman dahil, hariç tutulanlar (`exclude`) asla. Hepsi ayardan değişir.
 
@@ -33,7 +49,7 @@ Sabitlenenler (`pin`) her zaman dahil, hariç tutulanlar (`exclude`) asla. Hepsi
 
 ```bash
 ./install.sh     # betiği ~/Library/Application Support/rc-keeper'a kopyalar, servisi başlatır
-./uninstall.sh   # servisi, araçtaki oturumları, ayarı, durumu ve kayıtları siler
+./uninstall.sh   # servisi, menü uygulamasını, araçtaki oturumları, ayarı, durumu ve kayıtları siler
 ```
 
 Açılışta çalışması için: System Settings > Users & Groups > *Automatically log in as*
@@ -49,6 +65,7 @@ uykuyu kapat, *Start up automatically after a power failure* seçeneğini aç.
 | `rc-keeper start` / `stop` / `restart` | servis (araçtaki oturumlarla birlikte) |
 | `rc-keeper start\|stop\|restart <oturum>` | tek oturum |
 | `rc-keeper pin\|unpin\|exclude\|include <oturum\|klasör>` | seçim listeleri |
+| `rc-keeper config [ayar [değer]]` | ayarları göster ya da değiştir: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <oturum>` | araçtaki oturumun terminaline bağlan (Ctrl-b d ile ayrıl) |
 | `rc-keeper logs [-f]` | kayıtlar |
 
@@ -59,6 +76,7 @@ uykuyu kapat, *Start up automatically after a power failure* seçeneğini aç.
 - Ayar: `~/.config/rc-keeper/config.json` (açıklamalar betiğin başındaki `DEFAULT_CONFIG`'de)
 - Durum: `~/.local/state/rc-keeper/`
 - Kayıt: `~/Library/Logs/rc-keeper/rc-keeper.log` (1 MB × 5, döner)
+- Menü uygulaması: `/Applications/RC Keeper.app` (yazılamıyorsa `~/Applications`)
 - tmux: ayrı bir soket (`tmux -L rc-keeper`), senin tmux oturumlarına dokunmaz.
 
 ## Güvenlik ve sınırlar

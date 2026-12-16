@@ -79,6 +79,24 @@ if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
 fi
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
+# Menü çubuğu uygulaması (isteğe bağlı: Swift derleyicisi yoksa atlanır).
+APP_NAME="RC Keeper.app"
+if [[ "${RC_KEEPER_NO_APP:-}" != "1" ]] && command -v swiftc >/dev/null 2>&1; then
+  if "$HERE/app/build-app.sh" >/dev/null; then
+    if [[ -w /Applications ]]; then APPS=/Applications; else APPS="$HOME/Applications"; mkdir -p "$APPS"; fi
+    pkill -x "RC Keeper" 2>/dev/null || true
+    rm -rf "$APPS/$APP_NAME"
+    ditto "$HERE/app/build/$APP_NAME" "$APPS/$APP_NAME"
+    echo "$APPS/$APP_NAME" > "$APP_DIR/app-path"
+    open "$APPS/$APP_NAME"
+    echo "Menü çubuğu uygulaması kuruldu: $APPS/$APP_NAME"
+  else
+    echo "Uyarı: menü çubuğu uygulaması derlenemedi; servis yine de çalışıyor." >&2
+  fi
+else
+  echo "Menü çubuğu uygulaması atlandı (swiftc yok ya da RC_KEEPER_NO_APP=1)."
+fi
+
 echo "rc-keeper kuruldu ve başlatıldı."
 echo "  komut:   $BIN_DIR/rc-keeper  (PATH'te değilse ~/.local/bin'i PATH'e ekle)"
 echo "  ayar:    $CONFIG"
