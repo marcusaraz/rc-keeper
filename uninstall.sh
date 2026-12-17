@@ -16,12 +16,12 @@ APP_PATH="$(cat "$APP_DIR/app-path" 2>/dev/null || true)"
 pkill -x "RC Keeper" 2>/dev/null || true
 if [[ -n "$APP_PATH" && -d "$APP_PATH" ]]; then
   "$APP_PATH/Contents/MacOS/RC Keeper" --unregister-login-item 2>/dev/null || true
-  rm -rf "$APP_PATH" && echo "Menü çubuğu uygulaması kaldırıldı."
+  rm -rf "$APP_PATH" && echo "Menu bar app removed."
 fi
 defaults delete local.rc-keeper.menubar 2>/dev/null || true
 rm -rf "${TMPDIR:-/tmp}/rc-keeper"
 
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Servis durduruldu." || true
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Service stopped." || true
 # bootout eşzamansız: servis tamamen inmeden dosyaları silersek yeniden yazabilir.
 for _ in $(seq 1 30); do
   launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || pgrep -f "rc-keeper/rc-keeper run" >/dev/null || break
@@ -32,7 +32,7 @@ TMUX_BIN="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[
   "$CONFIG_DIR/config.json" 2>/dev/null || true)"
 [[ -x "${TMUX_BIN:-}" ]] || TMUX_BIN="$(command -v tmux 2>/dev/null || true)"
 if [[ -n "$TMUX_BIN" ]]; then
-  "$TMUX_BIN" -L rc-keeper kill-server 2>/dev/null && echo "Araçtaki oturumlar kapatıldı." || true
+  "$TMUX_BIN" -L rc-keeper kill-server 2>/dev/null && echo "rc-keeper sessions closed." || true
 fi
 rm -f "${TMUX_TMPDIR:-/private/tmp}/tmux-$(id -u)/rc-keeper"
 
@@ -45,4 +45,4 @@ printf '%s\n' "$CREATED_DIRS" | sort -r | while read -r d; do
   [[ -n "$d" ]] && rmdir "$d" 2>/dev/null || true
 done
 
-echo "rc-keeper kaldırıldı. (tmux Homebrew paketi duruyor; istersen: brew uninstall tmux)"
+echo "rc-keeper removed. (The tmux Homebrew package stays; to remove it: brew uninstall tmux)"

@@ -5,18 +5,18 @@ cd "$(dirname "$0")"
 APP="build/RC Keeper.app"
 VERSION="$(/usr/bin/python3 ../rc-keeper --version)"
 
-command -v swiftc >/dev/null || { echo "swiftc yok: Xcode ya da Command Line Tools gerekli (xcode-select --install)."; exit 1; }
+command -v swiftc >/dev/null || { echo "swiftc not found: install Xcode or the Command Line Tools (xcode-select --install)."; exit 1; }
 
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/icon.iconset
 
-echo "Derleniyor…"
+echo "Building…"
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos13 \
   -o build/RCKeeper-arm64 RCKeeperApp.swift
 swiftc -O -swift-version 5 -parse-as-library -target x86_64-apple-macos13 \
   -o build/RCKeeper-x86_64 RCKeeperApp.swift
 lipo -create -output "$APP/Contents/MacOS/RC Keeper" build/RCKeeper-arm64 build/RCKeeper-x86_64
 
-echo "Simge çiziliyor…"
+echo "Drawing the icon…"
 swiftc -O -o build/make-icon make-icon.swift
 build/make-icon build/icon-1024.png
 for s in 16 32 128 256 512; do
@@ -45,4 +45,4 @@ PY
 
 codesign --force --sign - "$APP" >/dev/null 2>&1
 rm -rf build/RCKeeper-* build/make-icon build/icon.iconset
-echo "Hazır: app/$APP"
+echo "Done: app/$APP"

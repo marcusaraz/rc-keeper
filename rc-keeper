@@ -102,7 +102,7 @@ def now():
 def fmt_time(ts):
     if not ts:
         return "-"
-    return dt.datetime.fromtimestamp(ts).strftime("%d.%m %H:%M")
+    return dt.datetime.fromtimestamp(ts).strftime("%d %b %H:%M")
 
 
 def short(sid):
@@ -128,7 +128,7 @@ def read_json(path, default):
     except FileNotFoundError:
         return default
     except Exception as e:
-        log.warning("Okunamadı: %s (%s)", path, e)
+        log.warning("Could not read: %s (%s)", path, e)
         return default
 
 
@@ -196,7 +196,7 @@ def load_config():
         cfg.update(user)
     pm = cfg.get("permission_mode")
     if pm is not None and pm not in ALLOWED_PERMISSION_MODES:
-        log.warning("permission_mode '%s' kabul edilmiyor; varsayılan kip kullanılacak.", pm)
+        log.warning("permission_mode '%s' is not allowed; using the default mode.", pm)
         cfg["permission_mode"] = None
     return cfg
 
@@ -507,12 +507,12 @@ def readiness(cfg):
     """(hazır mı, neden)"""
     for p in ("claude_path", "tmux_path"):
         if not os.access(cfg[p], os.X_OK):
-            return False, "%s bulunamadı: %s" % (p, cfg[p])
+            return False, "%s not found: %s" % (p, cfg[p])
     for p in cfg.get("wait_for_paths") or []:
         if not os.path.isdir(p):
-            return False, "disk/klasör henüz yok: %s" % p
+            return False, "disk/folder not there yet: %s" % p
     if not network_ready():
-        return False, "ağ hazır değil"
+        return False, "network not ready"
     return True, ""
 
 
@@ -569,9 +569,9 @@ def decide(cfg, st, facts, t, ready):
         host = k.get("host")
         if host and proc_alive(ps, host[0], host[1]):
             k["dismissed"] = True
-            log.info("%s uygulamada kapatıldı (uygulama açık); geri açılmayacak.", short(sid))
+            log.info("%s was closed in its app (app still running); not reopening.", short(sid))
         else:
-            log.info("%s kapandı çünkü uygulaması kapandı ya da Mac yeniden başladı; geri açılacak.", short(sid))
+            log.info("%s closed because its app quit or the Mac restarted; reopening.", short(sid))
 
     # 2) Adaylar
     pinned, pinned_dirs = resolve_ids(cfg.get("pinned") or [], idx, known)
@@ -591,7 +591,7 @@ def decide(cfg, st, facts, t, ready):
             recent = sorted(idx.items(), key=lambda kv: os.path.getmtime(kv[1]) if os.path.exists(kv[1]) else 0,
                             reverse=True)[: int(cfg["max_sessions"])]
             cands |= {s for s, _ in recent}
-            log.info("İlk çalıştırma: son kullanılan %d oturum aday alındı.", len(recent))
+            log.info("First run: took the %d most recent sessions as candidates.", len(recent))
         st["bootstrapped"] = True
 
     max_age = float(cfg.get("max_age_days") or 0) * 86400
@@ -609,18 +609,18 @@ def decide(cfg, st, facts, t, ready):
         is_pinned = sid in pinned or (cwd and any(path_under(cwd, d) for d in pinned_dirs))
         row["pinned"] = bool(is_pinned)
         if sid in excluded or (cwd and any(path_under(cwd, d) for d in excluded_dirs)):
-            row["state"] = "hariç"
+            row["state"] = "excluded"
         elif sid in paused:
-            row["state"] = "durduruldu"
+            row["state"] = "stopped"
         elif not path:
-            row["state"], row["note"] = "kayıt yok", "oturum kaydı bulunamadı"
+            row["state"], row["note"] = "no log", "session log not found"
         elif sid in others:
-            row["state"] = "uygulamada açık"
+            row["state"] = "open in app"
             row["note"] = (others[sid][0].get("entrypoint") or "").replace("claude-desktop", "Desktop")
         elif not is_pinned and max_age and row["last_activity"] and t - row["last_activity"] > max_age:
-            row["state"] = "eski"
+            row["state"] = "old"
         elif not cwd or not os.path.isdir(cwd):
-            row["state"], row["note"] = "klasör yok", cwd or ""
+            row["state"], row["note"] = "no folder", cwd or ""
         else:
             eligible.append(sid)
 
@@ -628,7 +628,7 @@ def decide(cfg, st, facts, t, ready):
     limit = int(cfg["max_sessions"])
     wanted = eligible[:limit]
     for sid in eligible[limit:]:
-        rows[sid]["state"], rows[sid]["note"] = "sınır dışı", "en fazla %d oturum" % limit
+        rows[sid]["state"], rows[sid]["note"] = "over limit", "at most %d sessions" % limit
 
     # 3) Çalışanları denetle
     tm = facts["tmux"]
@@ -638,11 +638,11 @@ def decide(cfg, st, facts, t, ready):
         running = name in tm
         row = rows.get(sid)
         if sid in others and running:
-            actions.append(("kill", sid, "uygulamada (Desktop/terminal) açıldı; kendi kopyamı kapatıyorum"))
+            actions.append(("kill", sid, "opened in an app (Desktop/terminal); closing my copy"))
             continue
         if sid not in wanted:
             if running:
-                actions.append(("kill", sid, "artık seçili değil (%s)" % (row["state"] if row else "kaldırıldı")))
+                actions.append(("kill", sid, "no longer selected (%s)" % (row["state"] if row else "removed")))
             else:
                 managed.pop(sid, None)
             continue
@@ -651,39 +651,39 @@ def decide(cfg, st, facts, t, ready):
                 # tmux oturumu yok: claude süreci kapanmış ya da öldürülmüş.
                 if m.get("healthy_since") and t - m["healthy_since"] > 600:
                     m["attempts"] = 0  # uzun süre sağlıklıydı: ilk düşüş sayılır
-                fail(m, t, "süreç kapandı")
+                fail(m, t, "process exited")
                 m["started_at"] = None
             continue
         entry = (ours.get(sid) or [None])[0]
         age = t - (m.get("started_at") or t)
         if entry and entry["bridge"]:
             if not m.get("healthy_since"):
-                log.info("%s canlı, Remote Control bağlı.", short(sid))
+                log.info("%s live, Remote Control connected.", short(sid))
                 m["healthy_since"] = t
             m["attempts"], m["last_error"] = 0, None
             m.pop("no_bridge_since", None)
-            row["state"] = "canlı"
+            row["state"] = "live"
         elif entry:
             nb = m.setdefault("no_bridge_since", t)
-            row["state"], row["note"] = "başlatılıyor", "Remote Control bekleniyor"
+            row["state"], row["note"] = "starting", "waiting for Remote Control"
             if t - nb > float(cfg["rc_timeout_seconds"]) and ready:
-                actions.append(("kill", sid, "Remote Control bağlanamadı"))
-                fail(m, t, "Remote Control bağlanamadı")
+                actions.append(("kill", sid, "Remote Control did not connect"))
+                fail(m, t, "Remote Control did not connect")
         else:
-            row["state"] = "başlatılıyor"
+            row["state"] = "starting"
             screen = tmux_capture(cfg, name)
             if waiting_for_input(screen):
                 # Bir soru ekranı var: araç cevaplamaz, öldürmez; kullanıcı bağlanıp cevaplar.
-                row["state"] = "girdi bekliyor"
-                row["note"] = "cevaplamak için: rc-keeper attach %s" % short(sid)
+                row["state"] = "needs input"
+                row["note"] = "to answer: rc-keeper attach %s" % short(sid)
             elif age > float(cfg["start_timeout_seconds"]):
-                actions.append(("kill", sid, "açılamadı"))
+                actions.append(("kill", sid, "failed to start"))
                 fail(m, t, classify_screen(screen))
         if row and m.get("last_state") != row["state"]:
-            if row["state"] in ("girdi bekliyor",):
-                log.warning("%s girdi bekliyor (soru ekranı). Cevaplamak için: rc-keeper attach %s",
+            if row["state"] in ("needs input",):
+                log.warning("%s needs input (a question on screen). To answer: rc-keeper attach %s",
                             short(sid), short(sid))
-            elif row["state"] == "başlatılıyor" and row["note"]:
+            elif row["state"] == "starting" and row["note"]:
                 log.info("%s: %s", short(sid), row["note"])
             m["last_state"] = row["state"]
 
@@ -694,19 +694,19 @@ def decide(cfg, st, facts, t, ready):
         if m.get("tmux") in tm and not any(a[1] == sid and a[0] == "kill" for a in actions):
             continue
         if m.get("next_try") and m["next_try"] > t:
-            row["state"] = "hata"
-            row["note"] = "%s · yeniden deneme %s" % (m.get("last_error") or "", fmt_time(m["next_try"]))
+            row["state"] = "failed"
+            row["note"] = "%s · retry %s" % (m.get("last_error") or "", fmt_time(m["next_try"]))
             continue
         if not ready:
-            row["state"], row["note"] = "bekliyor", "sistem hazır değil"
+            row["state"], row["note"] = "waiting", "system not ready"
             continue
         if any(a[1] == sid for a in actions):
             continue
-        actions.append(("start", sid, "geri açılıyor"))
-        row["state"] = "başlatılıyor"
+        actions.append(("start", sid, "reopening"))
+        row["state"] = "starting"
 
     for sid, m in managed.items():
-        if sid in rows and m.get("last_error") and rows[sid]["state"] in ("", "başlatılıyor") and m.get("attempts"):
+        if sid in rows and m.get("last_error") and rows[sid]["state"] in ("", "starting") and m.get("attempts"):
             rows[sid]["note"] = rows[sid]["note"] or m["last_error"]
     return actions, rows
 
@@ -718,8 +718,8 @@ def fail(m, t, reason):
     m["next_try"] = t + delay
     m["last_error"] = reason
     m["healthy_since"] = None
-    log.warning("%s (%d. kez) · %s.", reason, m["attempts"],
-                "hemen yeniden açılacak" if not delay else "%d sn sonra yeniden denenecek" % delay)
+    log.warning("%s (attempt %d) · %s.", reason, m["attempts"],
+                "reopening now" if not delay else "retrying in %d s" % delay)
 
 
 def waiting_for_input(text):
@@ -730,13 +730,13 @@ def waiting_for_input(text):
 def classify_screen(text):
     low = text.lower()
     if "trust" in low and "folder" in low:
-        return "klasör güven onayı bekliyor (bu klasörde claude'u bir kez elle aç)"
+        return "waiting for folder trust (open claude in this folder once by hand)"
     if "no conversation found" in low:
-        return "oturum bulunamadı"
+        return "session not found"
     if "log in" in low or "login" in low:
-        return "Claude hesabına giriş gerekiyor"
+        return "Claude sign-in needed"
     lines = [l.strip() for l in text.splitlines() if l.strip()]
-    return ("ekranda: " + lines[-1][:120]) if lines else "açılamadı (çıktı yok)"
+    return ("on screen: " + lines[-1][:120]) if lines else "failed to start (no output)"
 
 
 # ---------------------------------------------------------------- uygulama
@@ -757,10 +757,10 @@ def start_session(cfg, st, sid, rows):
     m.update(tmux=name, started_at=now(), healthy_since=None, cwd=row["cwd"], title=row["title"])
     m.pop("no_bridge_since", None)
     if r.returncode != 0:
-        fail(m, now(), "tmux açılamadı: " + (r.stderr.strip() or str(r.returncode)))
+        fail(m, now(), "tmux failed: " + (r.stderr.strip() or str(r.returncode)))
     else:
         m["next_try"] = 0
-        log.info("Açıldı: %s · %s · %s", short(sid), row["project"], row["title"])
+        log.info("Opened: %s · %s · %s", short(sid), row["project"], row["title"])
 
 
 def apply_actions(cfg, st, actions, rows):
@@ -769,8 +769,8 @@ def apply_actions(cfg, st, actions, rows):
         if kind == "kill":
             if m.get("tmux"):
                 tmux_kill(cfg, m["tmux"])
-            log.info("Kapatıldı: %s · %s", short(sid), reason)
-            if reason.startswith(("uygulamada", "artık")):
+            log.info("Closed: %s · %s", short(sid), reason)
+            if reason.startswith(("opened in an app", "no longer")):
                 st["managed"].pop(sid, None)
             else:
                 m["started_at"] = None
@@ -821,7 +821,7 @@ _stop = False
 
 def cmd_run(args):
     setup_logging()
-    log.info("rc-keeper %s başladı (pid %d).", VERSION, os.getpid())
+    log.info("rc-keeper %s started (pid %d).", VERSION, os.getpid())
 
     def on_term(signum, frame):
         global _stop
@@ -834,21 +834,21 @@ def cmd_run(args):
         try:
             cfg, st, facts, actions, rows, (ready, why) = tick()
             if not ready and why != last_why:
-                log.info("Bekleniyor: %s", why)
+                log.info("Waiting: %s", why)
             elif ready and last_why:
-                log.info("Sistem hazır.")
+                log.info("System ready.")
             last_why = None if ready else why
             interval = max(15, int(cfg.get("interval_seconds") or 60))
             if not ready:
                 interval = min(interval, 20)
         except Exception:
-            log.exception("Tarama hatası")
+            log.exception("Scan error")
             interval = 60
         slept = 0
         while slept < interval and not _stop:
             time.sleep(1)
             slept += 1
-    log.info("rc-keeper durdu (oturumlar tmux'ta açık kalıyor).")
+    log.info("rc-keeper stopped (sessions stay open in tmux).")
 
 
 def launchctl_status():
@@ -861,16 +861,16 @@ def launchctl_status():
 
 def service_start():
     if not PLIST_PATH.exists():
-        print("LaunchAgent kurulu değil. Önce install.sh'yi çalıştır.")
+        print("The LaunchAgent is not installed. Run install.sh first.")
         return 1
     if launchctl_status() is None:
         r = run(["/bin/launchctl", "bootstrap", "gui/%d" % os.getuid(), str(PLIST_PATH)])
         if r.returncode != 0:
-            print("Başlatılamadı: " + r.stderr.strip())
+            print("Could not start: " + r.stderr.strip())
             return 1
     else:
         run(["/bin/launchctl", "kickstart", "gui/%d/%s" % (os.getuid(), LABEL)])
-    print("Servis başladı.")
+    print("Service started.")
     return 0
 
 
@@ -884,7 +884,7 @@ def service_stop(cfg):
             m["started_at"] = None
             m["healthy_since"] = None
         save_state(st)
-    print("Servis ve araçtaki oturumlar durduruldu.")
+    print("Service and its sessions stopped.")
     return 0
 
 
@@ -900,15 +900,15 @@ def find_session(arg):
     if len(matches) == 1:
         return matches[0]
     if not matches:
-        raise SystemExit("Oturum bulunamadı: %s" % arg)
-    raise SystemExit("Birden çok oturum eşleşti, daha uzun yaz: " + ", ".join(short(m) for m in matches[:5]))
+        raise SystemExit("Session not found: %s" % arg)
+    raise SystemExit("Several sessions match, type more of the ID: " + ", ".join(short(m) for m in matches[:5]))
 
 
 def target_value(arg):
     if arg.startswith(("/", "~", ".")):
         p = norm_path(arg)
         if not os.path.isdir(p):
-            raise SystemExit("Klasör yok: %s" % arg)
+            raise SystemExit("No such folder: %s" % arg)
         return p
     return find_session(arg)
 
@@ -927,26 +927,26 @@ def cmd_pin(args):
     v = target_value(args.target)
     edit_list("pinned", v, True)
     edit_list("excluded", v, False)
-    print("Sabitlendi: %s" % v)
+    print("Pinned: %s" % v)
 
 
 def cmd_unpin(args):
     v = target_value(args.target)
     edit_list("pinned", v, False)
-    print("Sabitleme kaldırıldı: %s" % v)
+    print("Unpinned: %s" % v)
 
 
 def cmd_exclude(args):
     v = target_value(args.target)
     edit_list("excluded", v, True)
     edit_list("pinned", v, False)
-    print("Hariç tutuldu: %s (açıksa bir sonraki taramada kapanır)" % v)
+    print("Excluded: %s (closed at the next scan if open)" % v)
 
 
 def cmd_include(args):
     v = target_value(args.target)
     edit_list("excluded", v, False)
-    print("Hariç tutma kaldırıldı: %s" % v)
+    print("No longer excluded: %s" % v)
 
 
 def cmd_start(args):
@@ -964,7 +964,7 @@ def cmd_start(args):
             st["managed"][sid] = {"tmux": TMUX_PREFIX + short(sid)}
         save_state(st)
     tick()
-    print("İstendi: %s (durum için: rc-keeper status)" % short(sid))
+    print("Requested: %s (see: rc-keeper status)" % short(sid))
 
 
 def cmd_stop(args):
@@ -974,7 +974,7 @@ def cmd_stop(args):
     sid = find_session(args.session)
     edit_list("paused", sid, True)
     tick()
-    print("Durduruldu: %s (yeniden açmak için: rc-keeper start %s)" % (short(sid), short(sid)))
+    print("Stopped: %s (to reopen: rc-keeper start %s)" % (short(sid), short(sid)))
 
 
 def cmd_restart(args):
@@ -992,40 +992,40 @@ def cmd_restart(args):
             m.update(started_at=None, healthy_since=None, next_try=0, attempts=0)
         save_state(st)
     tick()
-    print("Yeniden başlatıldı: %s" % short(sid))
+    print("Restarted: %s" % short(sid))
 
 
 def cmd_scan(args):
     cfg, st, facts, actions, rows, (ready, why) = tick(dry_run=args.dry_run)
     if args.dry_run:
-        print("Deneme (hiçbir şey başlatılmadı):")
+        print("Dry run (nothing was started):")
     if not ready:
-        print("  Sistem hazır değil: %s" % why)
+        print("  System not ready: %s" % why)
     if not actions:
-        print("  Yapılacak bir şey yok.")
+        print("  Nothing to do.")
     for kind, sid, reason in actions:
         r = rows.get(sid, {})
-        verb = "AÇ   " if kind == "start" else "KAPAT"
+        verb = "OPEN " if kind == "start" else "CLOSE"
         print("  %s %s  %-16s %s  (%s)" % (verb, short(sid), r.get("project", "?")[:16], r.get("title", ""), reason))
     print()
     print_rows(rows, facts, st)
 
 
 def print_rows(rows, facts, st):
-    order = ["canlı", "başlatılıyor", "hata", "bekliyor", "", "sınır dışı", "uygulamada açık", "klasör yok",
-             "eski", "durduruldu", "hariç", "kayıt yok"]
+    order = ["needs input", "live", "starting", "failed", "waiting", "", "over limit", "open in app",
+             "no folder", "old", "stopped", "excluded", "no log"]
     items = sorted(rows.values(), key=lambda r: (order.index(r["state"]) if r["state"] in order else 99,
                                                   -(r["last_activity"] or 0)))
     if not items:
-        print("Aday oturum yok.")
+        print("No candidate sessions.")
         return
-    print("%-15s %-8s %-18s %-42s %s" % ("DURUM", "OTURUM", "PROJE", "BAŞLIK", "SON MESAJ"))
+    print("%-15s %-8s %-18s %-42s %s" % ("STATE", "SESSION", "PROJECT", "TITLE", "LAST MESSAGE"))
     for r in items:
-        state = (r["state"] or "açılacak") + (" *" if r["pinned"] else "")
+        state = (r["state"] or "queued") + (" *" if r["pinned"] else "")
         print("%-15s %-8s %-18s %-42s %s%s" % (state, short(r["sid"]), r["project"][:18], r["title"][:42],
                                               fmt_time(r["last_activity"]),
                                               ("  · " + r["note"]) if r["note"] else ""))
-    print("(* sabitlenmiş)")
+    print("(* pinned)")
 
 
 def cmd_status(args):
@@ -1038,7 +1038,7 @@ def cmd_status(args):
             "version": VERSION,
             "max_sessions": cfg["max_sessions"],
             "max_age_days": cfg["max_age_days"],
-            "live": sum(1 for r in rows.values() if r["state"] == "canlı"),
+            "live": sum(1 for r in rows.values() if r["state"] == "live"),
             "others_live": len(facts["others_live"]),
             "sessions": sorted(rows.values(), key=lambda r: -(r["last_activity"] or 0)),
             "pending_actions": [{"action": a, "sid": s, "reason": r} for a, s, r in actions],
@@ -1046,11 +1046,11 @@ def cmd_status(args):
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return
     pid = launchctl_status()
-    svc = "çalışıyor (pid %d)" % pid if pid else ("yüklü ama çalışmıyor" if pid == 0 else "yüklü değil")
-    live = sum(1 for r in rows.values() if r["state"] == "canlı")
-    print("Servis: %s · sistem: %s · son tarama: %s" % (svc, "hazır" if ready else "hazır değil (%s)" % why,
+    svc = "running (pid %d)" % pid if pid else ("installed but not running" if pid == 0 else "not installed")
+    live = sum(1 for r in rows.values() if r["state"] == "live")
+    print("Service: %s · system: %s · last scan: %s" % (svc, "ready" if ready else "not ready (%s)" % why,
                                                        fmt_time(st.get("last_tick"))))
-    print("Araçta canlı: %d/%d · uygulamalarda canlı: %d" % (live, cfg["max_sessions"], len(facts["others_live"])))
+    print("Live in rc-keeper: %d/%d · live in apps: %d" % (live, cfg["max_sessions"], len(facts["others_live"])))
     print()
     print_rows(rows, facts, st)
 
@@ -1073,20 +1073,20 @@ def parse_setting(key, raw):
         try:
             v = int(raw)
         except ValueError:
-            raise SystemExit("%s bir tam sayı olmalı." % key)
+            raise SystemExit("%s must be a whole number." % key)
         if not lo <= v <= hi:
-            raise SystemExit("%s %d ile %d arasında olmalı." % (key, lo, hi))
+            raise SystemExit("%s must be between %d and %d." % (key, lo, hi))
         return v
-    if low in ("null", "none", "varsayılan", "default") and kind != bool:
+    if low in ("null", "none", "default") and kind != bool:
         return None
     if kind in (bool, "bool?"):
-        if low in ("true", "1", "yes", "evet", "on", "açık"):
+        if low in ("true", "1", "yes", "on"):
             return True
-        if low in ("false", "0", "no", "hayır", "off", "kapalı"):
+        if low in ("false", "0", "no", "off"):
             return False
-        raise SystemExit("%s için true ya da false yazın." % key)
+        raise SystemExit("%s must be true or false." % key)
     if raw not in ALLOWED_PERMISSION_MODES:
-        raise SystemExit("permission_mode şunlardan biri olmalı: %s ya da null."
+        raise SystemExit("permission_mode must be one of: %s, or null."
                          % ", ".join(sorted(ALLOWED_PERMISSION_MODES)))
     return raw
 
@@ -1097,7 +1097,7 @@ def cmd_config(args):
         print(json.dumps({k: cfg.get(k) for k in SETTABLE}, ensure_ascii=False, indent=2))
         return
     if args.key not in SETTABLE:
-        raise SystemExit("Bilinmeyen ayar: %s. Değiştirilebilenler: %s" % (args.key, ", ".join(SETTABLE)))
+        raise SystemExit("Unknown setting: %s. Settable: %s" % (args.key, ", ".join(SETTABLE)))
     if args.value is None:
         print(json.dumps(load_config().get(args.key), ensure_ascii=False))
         return
@@ -1106,8 +1106,8 @@ def cmd_config(args):
         cfg = load_config()
         cfg[args.key] = v
         save_config(cfg)
-    log.info("Ayar değişti: %s = %s", args.key, json.dumps(v, ensure_ascii=False))
-    print("%s = %s (bir sonraki taramada geçerli)" % (args.key, json.dumps(v, ensure_ascii=False)))
+    log.info("Setting changed: %s = %s", args.key, json.dumps(v, ensure_ascii=False))
+    print("%s = %s (applies at the next scan)" % (args.key, json.dumps(v, ensure_ascii=False)))
 
 
 def cmd_attach(args):
@@ -1116,14 +1116,14 @@ def cmd_attach(args):
     st = load_state()
     name = (st["managed"].get(sid) or {}).get("tmux") or TMUX_PREFIX + short(sid)
     if name not in tmux_sessions(cfg):
-        raise SystemExit("Bu oturum araçta açık değil: %s" % short(sid))
-    print("Ayrılmak için: Ctrl-b, sonra d (oturum açık kalır).")
+        raise SystemExit("rc-keeper is not running this session: %s" % short(sid))
+    print("To detach: Ctrl-b, then d (the session stays open).")
     os.execv(cfg["tmux_path"], tmux_cmd(cfg, "attach-session", "-t", "=" + name))
 
 
 def cmd_logs(args):
     if not LOG_PATH.exists():
-        print("Henüz kayıt yok: %s" % LOG_PATH)
+        print("No log yet: %s" % LOG_PATH)
         return
     if args.follow:
         os.execv("/usr/bin/tail", ["tail", "-n", str(args.n), "-F", str(LOG_PATH)])
@@ -1131,48 +1131,48 @@ def cmd_logs(args):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="rc-keeper", description="Claude Code sohbetlerini Remote Control ile açık tutar.")
+    p = argparse.ArgumentParser(prog="rc-keeper", description="Keeps Claude Code sessions reachable through Remote Control.")
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="cmd")
 
-    s = sub.add_parser("status", help="hangi oturumlar canlı, bekliyor, hata verdi")
-    s.add_argument("--json", action="store_true", help="makine okunur çıktı (menü çubuğu uygulaması için)")
+    s = sub.add_parser("status", help="which sessions are live, waiting or failed")
+    s.add_argument("--json", action="store_true", help="machine-readable output (used by the menu bar app)")
     s.set_defaults(func=cmd_status)
 
-    s = sub.add_parser("scan", help="bir tarama yap (--dry-run: sadece göster)")
+    s = sub.add_parser("scan", help="run one scan (--dry-run: only show)")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(func=cmd_scan)
 
-    for name, func, h in (("start", cmd_start, "servisi ya da tek oturumu başlat"),
-                          ("stop", cmd_stop, "servisi ya da tek oturumu durdur"),
-                          ("restart", cmd_restart, "servisi ya da tek oturumu yeniden başlat")):
+    for name, func, h in (("start", cmd_start, "start the service or one session"),
+                          ("stop", cmd_stop, "stop the service or one session"),
+                          ("restart", cmd_restart, "restart the service or one session")):
         s = sub.add_parser(name, help=h)
-        s.add_argument("session", nargs="?", help="oturum kimliği ya da öneki (boşsa servis)")
+        s.add_argument("session", nargs="?", help="session ID or prefix (none: the service)")
         s.set_defaults(func=func)
 
-    for name, func, h in (("pin", cmd_pin, "her zaman açık tut"),
-                          ("unpin", cmd_unpin, "sabitlemeyi kaldır"),
-                          ("exclude", cmd_exclude, "asla açma"),
-                          ("include", cmd_include, "hariç tutmayı kaldır")):
+    for name, func, h in (("pin", cmd_pin, "always keep open"),
+                          ("unpin", cmd_unpin, "remove the pin"),
+                          ("exclude", cmd_exclude, "never open"),
+                          ("include", cmd_include, "remove the exclusion")):
         s = sub.add_parser(name, help=h)
-        s.add_argument("target", help="oturum kimliği/öneki ya da proje klasörü")
+        s.add_argument("target", help="session ID/prefix or project folder")
         s.set_defaults(func=func)
 
-    s = sub.add_parser("attach", help="araçtaki bir oturumun terminaline bağlan (soru ekranları için)")
+    s = sub.add_parser("attach", help="attach to a session's terminal (to answer startup questions)")
     s.add_argument("session")
     s.set_defaults(func=cmd_attach)
 
-    s = sub.add_parser("config", help="ayarları göster ya da değiştir (ör. config max_sessions 12)")
+    s = sub.add_parser("config", help="show or change settings (e.g. config max_sessions 12)")
     s.add_argument("key", nargs="?")
     s.add_argument("value", nargs="?")
     s.set_defaults(func=cmd_config)
 
-    s = sub.add_parser("logs", help="kayıtları göster")
+    s = sub.add_parser("logs", help="show the log")
     s.add_argument("-f", "--follow", action="store_true")
     s.add_argument("-n", type=int, default=50)
     s.set_defaults(func=cmd_logs)
 
-    s = sub.add_parser("run", help="servis döngüsü (launchd çalıştırır)")
+    s = sub.add_parser("run", help="service loop (run by launchd)")
     s.set_defaults(func=cmd_run)
 
     args = p.parse_args()

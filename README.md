@@ -90,7 +90,6 @@ failure*.
 | `rc-keeper logs [-f]` | log |
 
 `<session>` is a session ID or a prefix of it (`status` shows the first 8 characters).
-Command output and the app's interface are in Turkish for now.
 
 ## Files
 

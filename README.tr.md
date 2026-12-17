@@ -20,7 +20,7 @@ sekmesi) görünür tutan küçük bir macOS aracı.
   kapatır. Desktop her zaman önceliklidir.
 - Düşen oturumu yeniden açar. İlk düşüşte hemen, üst üste düşüşlerde artan aralıklarla
   (en fazla 30 dakika).
-- Açılışta bir soru ekranında takılan oturumu öldürmez, `girdi bekliyor` olarak gösterir.
+- Açılışta bir soru ekranında takılan oturumu öldürmez, `needs input` olarak gösterir.
 
 ## Menü çubuğu uygulaması
 
@@ -28,7 +28,7 @@ sekmesi) görünür tutan küçük bir macOS aracı.
 `!` ile bir sayı varsa o kadar sohbet senin onayını bekliyor demektir. Tıklayınca:
 
 - telefonda kaç sohbet olduğu, hangilerini RC Keeper'ın, hangilerini Desktop'ın açık tuttuğu,
-- onay bekleyen sohbetler için **Cevapla…** düğmesi: Terminal'i açar, soruyu sen cevaplarsın,
+- onay bekleyen sohbetler için **Answer…** düğmesi: Terminal'i açar, soruyu sen cevaplarsın,
 - her sohbet için menü: sabitle, durdur, yeniden başlat, asla açma, klasörü göster,
 - ayarlar: en fazla kaç sohbet, kaç günlük sohbetler, Mac açılınca simgeyi göster,
 - servisi durdur/başlat, kayıtları aç.
@@ -40,6 +40,8 @@ Tools) varsa uygulamayı derleyip `/Applications`'a kurar ve açar. Yalnızca de
 
 Seçim kuralı: en fazla 8 oturum, son 7 gün içinde mesajı olanlar, en son kullanılanlar önce.
 Sabitlenenler (`pin`) her zaman dahil, hariç tutulanlar (`exclude`) asla. Hepsi ayardan değişir.
+
+Arayüz, komut çıktıları ve kayıtlar İngilizcedir.
 
 ## Gereksinimler
 
@@ -62,7 +64,7 @@ uykuyu kapat, *Start up automatically after a power failure* seçeneğini aç.
 
 | Komut | İş |
 | --- | --- |
-| `rc-keeper status [--json]` | canlı, başlatılıyor, hata, bekleyen oturumlar |
+| `rc-keeper status [--json]` | canlı (`live`), başlatılıyor (`starting`), hatalı (`failed`), bekleyen oturumlar |
 | `rc-keeper scan --dry-run` | hiçbir şey başlatmadan neyi açıp kapatacağını gösterir |
 | `rc-keeper start` / `stop` / `restart` | servis (araçtaki oturumlarla birlikte) |
 | `rc-keeper start\|stop\|restart <oturum>` | tek oturum |

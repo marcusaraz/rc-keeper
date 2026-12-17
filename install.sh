@@ -11,10 +11,10 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/rc-keeper"
 CONFIG="$HOME/.config/rc-keeper/config.json"
 
-die() { echo "Hata: $*" >&2; exit 1; }
+die() { echo "Error: $*" >&2; exit 1; }
 
-[[ "$(uname)" == "Darwin" ]] || die "yalnızca macOS destekleniyor."
-[[ -x /usr/bin/python3 ]] || die "/usr/bin/python3 yok. Önce: xcode-select --install"
+[[ "$(uname)" == "Darwin" ]] || die "only macOS is supported."
+[[ -x /usr/bin/python3 ]] || die "/usr/bin/python3 is missing. First run: xcode-select --install"
 
 find_bin() {
   local name="$1" p
@@ -25,8 +25,8 @@ find_bin() {
 }
 CLAUDE_BIN="$(find_bin claude)"
 TMUX_BIN="$(find_bin tmux)"
-[[ -n "$CLAUDE_BIN" ]] || die "claude komutu bulunamadı (Claude Code CLI kurulu olmalı)."
-[[ -n "$TMUX_BIN" ]] || die "tmux bulunamadı. Kur: brew install tmux"
+[[ -n "$CLAUDE_BIN" ]] || die "the claude command was not found (install the Claude Code CLI)."
+[[ -n "$TMUX_BIN" ]] || die "tmux was not found. Install it: brew install tmux"
 
 # launchd'de PATH eksik olur: oturumların araçları (git, node, ...) bulabilmesi için
 # kullanıcının oturum açma kabuğundaki PATH'i kaydet.
@@ -89,24 +89,24 @@ if [[ "${RC_KEEPER_NO_APP:-}" != "1" ]] && command -v swiftc >/dev/null 2>&1; th
     ditto "$HERE/app/build/$APP_NAME" "$APPS/$APP_NAME"
     echo "$APPS/$APP_NAME" > "$APP_DIR/app-path"
     open "$APPS/$APP_NAME"
-    echo "Menü çubuğu uygulaması kuruldu: $APPS/$APP_NAME"
+    echo "Menu bar app installed: $APPS/$APP_NAME"
   else
-    echo "Uyarı: menü çubuğu uygulaması derlenemedi; servis yine de çalışıyor." >&2
+    echo "Warning: the menu bar app did not build; the service runs anyway." >&2
   fi
 else
-  echo "Menü çubuğu uygulaması atlandı (swiftc yok ya da RC_KEEPER_NO_APP=1)."
+  echo "Menu bar app skipped (no swiftc, or RC_KEEPER_NO_APP=1)."
 fi
 
-echo "rc-keeper kuruldu ve başlatıldı."
-echo "  komut:   $BIN_DIR/rc-keeper  (PATH'te değilse ~/.local/bin'i PATH'e ekle)"
-echo "  ayar:    $CONFIG"
-echo "  kayıt:   $LOG_DIR/rc-keeper.log"
+echo "rc-keeper is installed and running."
+echo "  command: $BIN_DIR/rc-keeper  (add ~/.local/bin to your PATH if needed)"
+echo "  config:  $CONFIG"
+echo "  log:     $LOG_DIR/rc-keeper.log"
 echo "  claude:  $CLAUDE_BIN"
 echo "  tmux:    $TMUX_BIN"
 echo
-echo "Elle yapman gerekenler (açılışta kendiliğinden çalışması için):"
-echo "  - System Settings > Users & Groups > Automatically log in as (FileVault açıksa yok;"
-echo "    o zaman yeniden başlatmadan sonra bir kez şifre girmen gerekir)."
-echo "  - System Settings > Energy: uykuyu kapat, 'Start up automatically after a power failure' aç."
+echo "To have it come back by itself after a restart:"
+echo "  - System Settings > Users & Groups > Automatically log in as (not available with FileVault;"
+echo "    then rc-keeper starts once you log in)."
+echo "  - System Settings > Energy: turn off sleep, turn on 'Start up automatically after a power failure'."
 echo
-echo "Durum: rc-keeper status"
+echo "Status: rc-keeper status"

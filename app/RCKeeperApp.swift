@@ -39,17 +39,17 @@ enum Group: CaseIterable {
     case waiting, kept, desktop, other
     var title: String {
         switch self {
-        case .waiting: return "Onayını bekliyor"
-        case .kept: return "Telefonda"
-        case .desktop: return "Telefonda"
-        case .other: return "Açılmayanlar"
+        case .waiting: return "Needs your answer"
+        case .kept: return "On your phone"
+        case .desktop: return "On your phone"
+        case .other: return "Not opened"
         }
     }
     static func of(_ r: SessionRow) -> Group {
         switch r.state {
-        case "girdi bekliyor": return .waiting
-        case "canlı", "başlatılıyor", "hata", "bekliyor", "": return .kept
-        case "uygulamada açık": return .desktop
+        case "needs input": return .waiting
+        case "live", "starting", "failed", "waiting", "": return .kept
+        case "open in app": return .desktop
         default: return .other
         }
     }
@@ -102,11 +102,11 @@ enum CLI {
         clear
         echo "RC Keeper"
         echo
-        echo "  1) Soru gelince ÖNCE  ↓ (aşağı ok) tuşuna bas."
-        echo "     İşaret ❯  'Yes, I trust this folder' satırına geçmeli."
-        echo "     Doğrudan Enter'a basarsan 'No, exit' seçilir ve sohbet kapanır."
-        echo "  2) SONRA Enter."
-        echo "  3) Sohbet açılınca Ctrl+B, sonra D. Pencereyi kapatabilirsin."
+        echo "  1) When the question appears, FIRST press ↓ (down arrow)."
+        echo "     The ❯ marker should move to 'Yes, I trust this folder'."
+        echo "     Pressing Enter right away picks 'No, exit' and the session closes."
+        echo "  2) THEN press Enter."
+        echo "  3) When the session opens, press Ctrl+B, then D. You can close the window."
         echo
         sleep 4
         exec /usr/bin/python3 '\(program.replacingOccurrences(of: "'", with: "'\\''"))' attach \(sid.prefix(8))
@@ -140,14 +140,14 @@ final class Model: ObservableObject {
     func refresh() async {
         let (code, out, err) = await CLI.run(["status", "--json"])
         if code != 0 {
-            error = err.isEmpty ? "rc-keeper çalışmadı (kod \(code))." : err.trimmingCharacters(in: .whitespacesAndNewlines)
+            error = err.isEmpty ? "rc-keeper did not run (code \(code))." : err.trimmingCharacters(in: .whitespacesAndNewlines)
             return
         }
         do {
             status = try JSONDecoder().decode(Status.self, from: Data(out.utf8))
             error = nil
         } catch {
-            self.error = "Durum okunamadı: \(error.localizedDescription)"
+            self.error = "Could not read the status: \(error.localizedDescription)"
         }
     }
 
@@ -292,7 +292,7 @@ struct PanelView: View {
     var lists: some View {
         VStack(alignment: .leading, spacing: 12) {
             waitingSection
-            section(.kept, rows: model.phoneRows, empty: "Şu an telefonda sohbet yok.")
+            section(.kept, rows: model.phoneRows, empty: "No sessions on your phone right now.")
             collapsible(.other, rows: model.rows(.other), open: $showOther)
         }
     }
@@ -314,8 +314,8 @@ struct PanelView: View {
 
     func summary(_ s: Status) -> String {
         let kept = s.live ?? 0, desk = s.others_live ?? 0
-        var t = "Telefonda: \(kept + desk) sohbet · \(kept)/\(s.max_sessions) RC Keeper, \(desk) Desktop"
-        if !s.ready, let r = s.reason, !r.isEmpty { t += "\nSistem hazır değil: \(r)" }
+        var t = "On your phone: \(kept + desk) · \(kept)/\(s.max_sessions) by RC Keeper, \(desk) by Desktop"
+        if !s.ready, let r = s.reason, !r.isEmpty { t += "\nSystem not ready: \(r)" }
         return t
     }
 
@@ -328,7 +328,7 @@ struct PanelView: View {
 
     var serviceText: String {
         guard model.status != nil else { return "…" }
-        return model.serviceRunning ? "Çalışıyor" : "Durdu"
+        return model.serviceRunning ? "Running" : "Stopped"
     }
 
     // Onay bekleyenler: en üstte, açık bir düğmeyle
@@ -338,13 +338,13 @@ struct PanelView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label(Group.waiting.title, systemImage: "exclamationmark.bubble")
                     .font(.subheadline.bold()).foregroundStyle(.orange)
-                Text("Claude açılırken bir soru soruyor (ör. klasöre güven). RC Keeper soruları kendisi cevaplamaz. \"Cevapla\" Terminal'i açar; seçimi sen yaparsın.")
+                Text("Claude asks a question while starting (e.g. folder trust). RC Keeper never answers these itself. \"Answer…\" opens Terminal; you make the choice.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(rows) { r in
                     HStack {
                         rowText(r)
                         Spacer()
-                        Button("Cevapla…") { CLI.openInTerminal(r.sid) }
+                        Button("Answer…") { CLI.openInTerminal(r.sid) }
                     }
                 }
             }
@@ -403,9 +403,9 @@ struct PanelView: View {
         var parts: [String] = []
         if let p = r.project, p != r.name { parts.append(p) }
         if Group.of(r) == .desktop {
-            parts.append("Desktop'ta")
+            parts.append("in Desktop")
         } else {
-            parts.append(r.state.isEmpty ? "sırada" : r.state)
+            parts.append(r.state.isEmpty ? "queued" : r.state)
         }
         if let t = r.last_activity { parts.append(relative(t)) }
         if let n = r.note, !n.isEmpty, ![.waiting, .desktop].contains(Group.of(r)) { parts.append(n) }
@@ -414,7 +414,7 @@ struct PanelView: View {
 
     func relative(_ t: Double) -> String {
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "tr_TR")
+        f.locale = Locale(identifier: "en_US")
         f.unitsStyle = .short
         let now = Date()
         return f.localizedString(for: min(Date(timeIntervalSince1970: t), now), relativeTo: now)
@@ -423,13 +423,13 @@ struct PanelView: View {
     func stateIcon(_ r: SessionRow) -> some View {
         let (name, color): (String, Color) = {
             switch r.state {
-            case "canlı": return ("checkmark.circle.fill", .green)
-            case "başlatılıyor", "": return ("arrow.triangle.2.circlepath", .blue)
-            case "hata": return ("xmark.octagon.fill", .red)
-            case "bekliyor": return ("hourglass", .orange)
-            case "uygulamada açık": return ("macwindow", .green)
-            case "durduruldu": return ("pause.circle", .secondary)
-            case "hariç": return ("nosign", .secondary)
+            case "live": return ("checkmark.circle.fill", .green)
+            case "starting", "": return ("arrow.triangle.2.circlepath", .blue)
+            case "failed": return ("xmark.octagon.fill", .red)
+            case "waiting": return ("hourglass", .orange)
+            case "open in app": return ("macwindow", .green)
+            case "stopped": return ("pause.circle", .secondary)
+            case "excluded": return ("nosign", .secondary)
             default: return ("circle.dotted", .secondary)
             }
         }()
@@ -439,28 +439,28 @@ struct PanelView: View {
     @ViewBuilder func rowActions(_ r: SessionRow) -> some View {
         let g = Group.of(r)
         if r.pinned {
-            Button("Sabitlemeyi kaldır") { model.act(["unpin", r.sid]) }
+            Button("Unpin") { model.act(["unpin", r.sid]) }
         } else {
-            Button("Sabitle (her zaman açık tut)") { model.act(["pin", r.sid]) }
+            Button("Pin (always keep open)") { model.act(["pin", r.sid]) }
         }
         if g == .kept {
-            Button("Bu sohbeti durdur") { model.act(["stop", r.sid]) }
-            Button("Yeniden başlat") { model.act(["restart", r.sid]) }
-            Button("Terminal'de göster") { CLI.openInTerminal(r.sid) }
+            Button("Stop this session") { model.act(["stop", r.sid]) }
+            Button("Restart") { model.act(["restart", r.sid]) }
+            Button("Show in Terminal") { CLI.openInTerminal(r.sid) }
         }
-        if r.state == "durduruldu" {
-            Button("Yeniden aç") { model.act(["start", r.sid]) }
+        if r.state == "stopped" {
+            Button("Reopen") { model.act(["start", r.sid]) }
         }
-        if r.state == "hariç" {
-            Button("Hariç tutmayı kaldır") { model.act(["include", r.sid]) }
+        if r.state == "excluded" {
+            Button("Allow opening again") { model.act(["include", r.sid]) }
         } else {
-            Button("Asla açma") { model.act(["exclude", r.sid]) }
+            Button("Never open") { model.act(["exclude", r.sid]) }
         }
         Divider()
         if let cwd = r.cwd {
-            Button("Klasörü Finder'da göster") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: cwd) }
+            Button("Show folder in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: cwd) }
         }
-        Button("Kimliği kopyala") {
+        Button("Copy session ID") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(r.sid, forType: .string)
         }
@@ -472,23 +472,23 @@ struct PanelView: View {
             Stepper(value: Binding(get: { s.max_sessions },
                                    set: { model.act(["config", "max_sessions", String($0)]) }),
                     in: 1...50) {
-                Text("En fazla \(s.max_sessions) sohbet açık tut")
+                Text("Keep at most \(s.max_sessions) sessions open")
             }
-            Text("Her sohbet yaklaşık 350 MB bellek kullanır.").font(.caption).foregroundStyle(.secondary)
+            Text("Each session uses about 350 MB of memory.").font(.caption).foregroundStyle(.secondary)
             if let d = s.max_age_days {
                 Stepper(value: Binding(get: { d },
                                        set: { model.act(["config", "max_age_days", String($0)]) }),
                         in: 1...365) {
-                    Text("Son \(d) günde yazılan sohbetleri aç")
+                    Text("Open sessions active in the last \(d) days")
                 }
             }
-            Toggle("Mac açılınca menü simgesini göster", isOn: Binding(
+            Toggle("Show the menu bar icon at login", isOn: Binding(
                 get: { loginItem },
                 set: { on in
-                    if let e = LoginItem.set(on) { model.message = "Ayarlanamadı: \(e)" }
+                    if let e = LoginItem.set(on) { model.message = "Could not change it: \(e)" }
                     loginItem = LoginItem.enabled
                 }))
-            Text("Arka plan servisi bu ayardan bağımsız olarak her zaman başlar.")
+            Text("The background service always starts, whatever this setting.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -496,17 +496,17 @@ struct PanelView: View {
     var footer: some View {
         HStack(spacing: 10) {
             if model.serviceRunning {
-                Button("Servisi durdur") { model.act(["stop"]) }
-                    .help("Servisi ve açık tuttuğu bütün sohbetleri kapatır. Mac yeniden açılınca servis yine başlar.")
+                Button("Stop service") { model.act(["stop"]) }
+                    .help("Stops the service and every session it keeps open. It starts again when the Mac restarts.")
             } else {
-                Button("Servisi başlat") { model.act(["start"]) }
+                Button("Start service") { model.act(["start"]) }
             }
             Button {
                 showSettings.toggle()
             } label: {
                 Image(systemName: "gearshape")
             }
-            .help("Ayarlar")
+            .help("Settings")
             Button {
                 let log = FileManager.default.homeDirectoryForCurrentUser
                     .appendingPathComponent("Library/Logs/rc-keeper/rc-keeper.log")
@@ -514,17 +514,17 @@ struct PanelView: View {
             } label: {
                 Image(systemName: "doc.text.magnifyingglass")
             }
-            .help("Kayıtları aç")
+            .help("Open the log")
             Button {
                 Task { await model.refresh() }
             } label: {
                 Image(systemName: "arrow.clockwise")
             }
-            .help("Yenile")
+            .help("Refresh")
             if model.busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button("Simgeden çık") { NSApp.terminate(nil) }
-                .help("Menü simgesini kapatır; arka plan servisi çalışmaya devam eder.")
+            Button("Quit icon") { NSApp.terminate(nil) }
+                .help("Closes the menu bar icon; the background service keeps running.")
         }
         .buttonStyle(.borderless)
     }
