@@ -40,8 +40,8 @@ enum Group: CaseIterable {
     var title: String {
         switch self {
         case .waiting: return "Onayını bekliyor"
-        case .kept: return "RC Keeper açık tutuyor"
-        case .desktop: return "Desktop'ta açık"
+        case .kept: return "Telefonda"
+        case .desktop: return "Telefonda"
         case .other: return "Açılmayanlar"
         }
     }
@@ -100,9 +100,15 @@ enum CLI {
         let script = """
         #!/bin/zsh
         clear
-        echo "RC Keeper · soruyu ok tuşlarıyla seçip Enter ile cevapla."
-        echo "Bitince Ctrl+B, sonra D: pencereden çıkarsın, sohbet açık kalır."
+        echo "RC Keeper"
         echo
+        echo "  1) Soru gelince ÖNCE  ↓ (aşağı ok) tuşuna bas."
+        echo "     İşaret ❯  'Yes, I trust this folder' satırına geçmeli."
+        echo "     Doğrudan Enter'a basarsan 'No, exit' seçilir ve sohbet kapanır."
+        echo "  2) SONRA Enter."
+        echo "  3) Sohbet açılınca Ctrl+B, sonra D. Pencereyi kapatabilirsin."
+        echo
+        sleep 4
         exec /usr/bin/python3 '\(program.replacingOccurrences(of: "'", with: "'\\''"))' attach \(sid.prefix(8))
         """
         do {
@@ -160,6 +166,12 @@ final class Model: ObservableObject {
     var serviceRunning: Bool { (status?.service_pid ?? 0) > 0 }
 
     func rows(_ g: Group) -> [SessionRow] { status?.sessions.filter { Group.of($0) == g } ?? [] }
+
+    /// Telefondan ulaşılabilenler: RC Keeper'ın ve Desktop'ın açık tuttukları, en son kullanılan önce.
+    var phoneRows: [SessionRow] {
+        (status?.sessions.filter { [.kept, .desktop].contains(Group.of($0)) } ?? [])
+            .sorted { ($0.last_activity ?? 0) > ($1.last_activity ?? 0) }
+    }
 }
 
 // MARK: - Oturum açılışında başlama
@@ -233,6 +245,7 @@ struct PanelView: View {
     @State private var showOther: Bool
     @State private var showDesktop: Bool
     @State private var showSettings: Bool
+    @State private var listHeight: CGFloat = 300
 
     init(expandAll: Bool = false) {
         self.expandAll = expandAll
@@ -252,8 +265,16 @@ struct PanelView: View {
                 if expandAll {
                     lists  // resim çizerken kaydırma alanı içeriği göstermez
                 } else {
-                    ScrollView { lists.padding(.trailing, 4) }
-                        .frame(maxHeight: 420)
+                    // Menü penceresi kaydırma alanına kendiliğinden yükseklik vermez (0'a çöker):
+                    // içeriğin boyunu ölç, en fazla 460 pt olacak şekilde açıkça ver.
+                    ScrollView {
+                        lists.padding(.trailing, 4)
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: HeightKey.self, value: g.size.height)
+                            })
+                    }
+                    .frame(height: min(max(listHeight, 40), 460))
+                    .onPreferenceChange(HeightKey.self) { listHeight = $0 }
                 }
                 if showSettings { settings(s) }
             }
@@ -271,8 +292,7 @@ struct PanelView: View {
     var lists: some View {
         VStack(alignment: .leading, spacing: 12) {
             waitingSection
-            section(.kept, rows: model.rows(.kept), empty: "Şu an açık tuttuğu sohbet yok.")
-            collapsible(.desktop, rows: model.rows(.desktop), open: $showDesktop)
+            section(.kept, rows: model.phoneRows, empty: "Şu an telefonda sohbet yok.")
             collapsible(.other, rows: model.rows(.other), open: $showOther)
         }
     }
@@ -382,9 +402,13 @@ struct PanelView: View {
     func detail(_ r: SessionRow) -> String {
         var parts: [String] = []
         if let p = r.project, p != r.name { parts.append(p) }
-        parts.append(r.state.isEmpty ? "sırada" : r.state)
+        if Group.of(r) == .desktop {
+            parts.append("Desktop'ta")
+        } else {
+            parts.append(r.state.isEmpty ? "sırada" : r.state)
+        }
         if let t = r.last_activity { parts.append(relative(t)) }
-        if let n = r.note, !n.isEmpty, Group.of(r) != .waiting { parts.append(n) }
+        if let n = r.note, !n.isEmpty, ![.waiting, .desktop].contains(Group.of(r)) { parts.append(n) }
         return parts.joined(separator: " · ")
     }
 
@@ -392,7 +416,8 @@ struct PanelView: View {
         let f = RelativeDateTimeFormatter()
         f.locale = Locale(identifier: "tr_TR")
         f.unitsStyle = .short
-        return f.localizedString(for: Date(timeIntervalSince1970: t), relativeTo: Date())
+        let now = Date()
+        return f.localizedString(for: min(Date(timeIntervalSince1970: t), now), relativeTo: now)
     }
 
     func stateIcon(_ r: SessionRow) -> some View {
@@ -402,7 +427,7 @@ struct PanelView: View {
             case "başlatılıyor", "": return ("arrow.triangle.2.circlepath", .blue)
             case "hata": return ("xmark.octagon.fill", .red)
             case "bekliyor": return ("hourglass", .orange)
-            case "uygulamada açık": return ("macwindow", .secondary)
+            case "uygulamada açık": return ("macwindow", .green)
             case "durduruldu": return ("pause.circle", .secondary)
             case "hariç": return ("nosign", .secondary)
             default: return ("circle.dotted", .secondary)
@@ -523,4 +548,9 @@ enum Snapshot {
             try? png.write(to: URL(fileURLWithPath: path))
         }
     }
+}
+
+struct HeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
