@@ -1,90 +1,119 @@
 # rc-keeper
 
-Mac yeniden başladığında ya da Claude Desktop kapanıp açıldığında, Claude Code sohbetlerini
-kendiliğinden yeniden açıp **Remote Control** üzerinden telefonda (Claude uygulaması, Code
-sekmesi) görünür tutan küçük bir macOS aracı.
+English · [Türkçe](README.tr.md)
 
-## Nasıl çalışır
+A small macOS tool that keeps your recent **Claude Code** conversations reachable from your phone
+through **Remote Control** (Claude app, Code tab), even after your Mac restarts or Claude Desktop
+quits or updates. It needs no action from you.
 
-- Bir LaunchAgent, oturum açılınca `rc-keeper run` döngüsünü başlatır ve dakikada bir tarama yapar.
-- Claude Code'un canlı süreç kaydını (`~/.claude/sessions/*.json`) okur. Desktop'ta ya da
-  terminalde açık olan sohbetleri öğrenir.
-- Bir sohbet, **uygulaması kapandığı için** (Desktop'tan çıkıldı, güncellendi ya da Mac yeniden
-  başladı) kapandıysa, onu ayrı bir tmux oturumunda kendi klasöründe yeniden açar:
-  `claude --resume <id> --remote-control "<başlık>" --no-chrome`.
-  Sohbete mesaj gönderilmez, oturum beklemede açılır.
-- Sohbeti uygulamanın içinden kendin kapattıysan (uygulama açıkken) onu geri açmaz.
-- **Çakışma:** Araçtaki bir sohbet Desktop'ta ya da terminalde açılırsa, araç kendi kopyasını
-  kapatır. Desktop her zaman önceliklidir.
-- Düşen oturumu yeniden açar. İlk düşüşte hemen, üst üste düşüşlerde artan aralıklarla
-  (en fazla 30 dakika).
-- Açılışta bir soru ekranında takılan oturumu öldürmez, `girdi bekliyor` olarak gösterir.
+> Unofficial community project. It is not made by or affiliated with Anthropic. It only runs the
+> official `claude` command line tool.
 
-## Menü çubuğu uygulaması
+## Why
 
-`RC Keeper.app` menü çubuğunda (saatin yanında) bir telefon simgesi gösterir. Simgenin yanında
-`!` ile bir sayı varsa o kadar sohbet senin onayını bekliyor demektir. Tıklayınca:
+Remote Control lets you continue a Claude Code session from your phone, but only while the
+session's process is running on the Mac. When Claude Desktop quits or updates, or the Mac
+restarts, those sessions disappear from the phone until you open them again at the Mac.
+rc-keeper reopens them in the background, so a home Mac (for example an always-on Mac mini)
+stays reachable.
 
-- telefonda kaç sohbet olduğu, hangilerini RC Keeper'ın, hangilerini Desktop'ın açık tuttuğu,
-- onay bekleyen sohbetler için **Cevapla…** düğmesi: Terminal'i açar, soruyu sen cevaplarsın,
-- her sohbet için menü: sabitle, durdur, yeniden başlat, asla açma, klasörü göster,
-- ayarlar: en fazla kaç sohbet, kaç günlük sohbetler, Mac açılınca simgeyi göster,
-- servisi durdur/başlat, kayıtları aç.
+## How it works
 
-Uygulama ince bir kabuktur: her şeyi `rc-keeper` komutuyla yapar (`status --json`, `pin`, `config` …).
-Uygulamayı kapatmak servisi durdurmaz. `install.sh`, Swift derleyicisi (Xcode ya da Command Line
-Tools) varsa uygulamayı derleyip `/Applications`'a kurar ve açar. Yalnızca derlemek için:
-`app/build-app.sh`. Uygulamasız kurulum: `RC_KEEPER_NO_APP=1 ./install.sh`.
+- A LaunchAgent starts `rc-keeper run` at login and scans once a minute.
+- It reads Claude Code's live process registry (`~/.claude/sessions/*.json`) to learn which
+  conversations are open in Claude Desktop or in a terminal.
+- If a conversation closed **because its app went away** (Desktop quit or updated, or the Mac
+  restarted), rc-keeper reopens it in its own tmux session, in the conversation's folder:
+  `claude --resume <id> --remote-control "<title>" --no-chrome`.
+  No message is sent; the session just waits.
+- A conversation you closed yourself inside the app (while the app kept running) is not reopened.
+- **No duplicates:** when a conversation that rc-keeper is running is opened in Desktop or a
+  terminal, rc-keeper closes its own copy within a minute. Desktop always wins.
+- A session that drops is restarted: right away the first time, then with growing delays
+  (up to 30 minutes).
+- A session stuck at a startup question (for example "Do you trust this folder?") is never
+  answered automatically. It is shown as waiting for input so you can answer it yourself.
 
-Seçim kuralı: en fazla 8 oturum, son 7 gün içinde mesajı olanlar, en son kullanılanlar önce.
-Sabitlenenler (`pin`) her zaman dahil, hariç tutulanlar (`exclude`) asla. Hepsi ayardan değişir.
+Selection (defaults): up to 8 sessions with activity in the last 7 days, most recent first.
+Pinned sessions are always included, excluded ones never. All of this is configurable.
 
-## Gereksinimler
+## Menu bar app
 
-- macOS, `/usr/bin/python3` (Xcode Command Line Tools)
-- Claude Code CLI (`claude`), bir Claude aboneliğiyle giriş yapılmış
+`RC Keeper.app` puts a phone icon in the menu bar. A number with `!` next to it means that many
+sessions are waiting for your answer. Click the icon to see:
+
+- the conversations you can reach from your phone, and whether rc-keeper or Desktop keeps each one open,
+- an **Answer…** button for sessions waiting at a startup question. It opens Terminal and you answer,
+- a menu per session: pin, stop, restart, never open, show folder,
+- settings: how many sessions, how many days back, show the icon at login,
+- stop or start the service, open the log.
+
+The app is a thin shell: it only runs `rc-keeper` commands (`status --json`, `pin`, `config` …).
+Quitting the app does not stop the service.
+
+## Requirements
+
+- macOS 13 or later, `/usr/bin/python3` (Xcode Command Line Tools)
+- Claude Code CLI (`claude`), signed in
 - tmux: `brew install tmux`
+- To build the menu bar app: Swift (Xcode or Command Line Tools). Optional.
 
-## Kurulum ve kaldırma
+## Install and uninstall
 
 ```bash
-./install.sh     # betiği ~/Library/Application Support/rc-keeper'a kopyalar, servisi başlatır
-./uninstall.sh   # servisi, menü uygulamasını, araçtaki oturumları, ayarı, durumu ve kayıtları siler
+git clone https://github.com/marcusaraz/rc-keeper.git
+cd rc-keeper
+./install.sh     # copies the tool to ~/Library/Application Support/rc-keeper, starts the service,
+                 # builds the menu bar app into /Applications and opens it
+./uninstall.sh   # removes the service, the app, rc-keeper's tmux sessions, config, state and logs
 ```
 
-Açılışta çalışması için: System Settings > Users & Groups > *Automatically log in as*
-(FileVault açıksa yoktur; yeniden başlatmadan sonra bir kez şifre gerekir). Energy ayarlarında
-uykuyu kapat, *Start up automatically after a power failure* seçeneğini aç.
+`install.sh` is safe to run again; use it to update. To skip the menu bar app:
+`RC_KEEPER_NO_APP=1 ./install.sh`. To build only the app: `app/build-app.sh`.
 
-## Komutlar
+For the Mac to come back on its own after a restart: turn on *System Settings > Users & Groups >
+Automatically log in as*. This is not available while FileVault is on; then rc-keeper starts once
+you log in. In *Energy* settings, turn off sleep and turn on *Start up automatically after a power
+failure*.
 
-| Komut | İş |
+## Commands
+
+| Command | What it does |
 | --- | --- |
-| `rc-keeper status [--json]` | canlı, başlatılıyor, hata, bekleyen oturumlar |
-| `rc-keeper scan --dry-run` | hiçbir şey başlatmadan neyi açıp kapatacağını gösterir |
-| `rc-keeper start` / `stop` / `restart` | servis (araçtaki oturumlarla birlikte) |
-| `rc-keeper start\|stop\|restart <oturum>` | tek oturum |
-| `rc-keeper pin\|unpin\|exclude\|include <oturum\|klasör>` | seçim listeleri |
-| `rc-keeper config [ayar [değer]]` | ayarları göster ya da değiştir: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
-| `rc-keeper attach <oturum>` | araçtaki oturumun terminaline bağlan (Ctrl-b d ile ayrıl) |
-| `rc-keeper logs [-f]` | kayıtlar |
+| `rc-keeper status [--json]` | live, starting, failed and waiting sessions |
+| `rc-keeper scan --dry-run` | shows what it would open or close, without doing it |
+| `rc-keeper start` / `stop` / `restart` | the service (with its sessions) |
+| `rc-keeper start\|stop\|restart <session>` | one session |
+| `rc-keeper pin\|unpin\|exclude\|include <session\|folder>` | selection lists |
+| `rc-keeper config [key [value]]` | show or change settings: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
+| `rc-keeper attach <session>` | attach to a session's terminal to answer a question (detach with Ctrl-b d) |
+| `rc-keeper logs [-f]` | log |
 
-`<oturum>` tam oturum kimliği ya da en az birkaç karakterlik önekidir (`status` ilk 8 karakteri gösterir).
+`<session>` is a session ID or a prefix of it (`status` shows the first 8 characters).
+Command output and the app's interface are in Turkish for now.
 
-## Dosyalar
+## Files
 
-- Ayar: `~/.config/rc-keeper/config.json` (açıklamalar betiğin başındaki `DEFAULT_CONFIG`'de)
-- Durum: `~/.local/state/rc-keeper/`
-- Kayıt: `~/Library/Logs/rc-keeper/rc-keeper.log` (1 MB × 5, döner)
-- Menü uygulaması: `/Applications/RC Keeper.app` (yazılamıyorsa `~/Applications`)
-- tmux: ayrı bir soket (`tmux -L rc-keeper`), senin tmux oturumlarına dokunmaz.
+- Config: `~/.config/rc-keeper/config.json` (documented in `DEFAULT_CONFIG` at the top of the script)
+- State: `~/.local/state/rc-keeper/`
+- Log: `~/Library/Logs/rc-keeper/rc-keeper.log` (1 MB × 5, rotating)
+- tmux: a separate socket (`tmux -L rc-keeper`); your own tmux sessions are not touched.
+- Menu bar app: `/Applications/RC Keeper.app` (or `~/Applications` if `/Applications` is not writable)
 
-## Güvenlik ve sınırlar
+## Security and limits
 
-- Oturum kayıtları (`~/.claude/projects/**/*.jsonl`) yalnızca okunur. `~/.claude/sessions`
-  altında yalnızca `*.json` okunur. Token, anahtar ya da çerez okunmaz, saklanmaz.
-- İzinleri gevşeten bayrak kullanılmaz. Oturumlar Claude Code'daki varsayılan izin kipinle açılır.
-- Oturumlara yalnızca birkaç temel ortam değişkeni (`HOME`, `PATH`, `LANG` vb.) aktarılır.
-- Anthropic'e doğrudan istek atılmaz. Ağ kontrolü `scutil -r` ile yapılır, HTTP isteği gitmez.
-- `--resume` açılışta bir kota kontrolü yapar ve kayda 0 token'lık sentetik bir satır yazar.
-  Boşta beklerken model çağrısı olmaz.
+- Session logs (`~/.claude/projects/**/*.jsonl`) are only read, never changed, moved or deleted.
+  Under `~/.claude/sessions` only `*.json` files are read. No tokens, keys or cookies are read or stored.
+- No permission-loosening flags are used. Sessions open in your normal Claude Code permission mode;
+  `bypassPermissions` is rejected in the config.
+- Startup questions such as folder trust are never answered by the tool.
+- Sessions get only a few basic environment variables (`HOME`, `PATH`, `LANG` …).
+- No direct requests to Anthropic. The network check uses `scutil -r`; no HTTP request is made.
+- `--resume` makes one quota check at startup and writes a 0-token synthetic line to the log.
+  Idle sessions make no model calls.
+- Each resumed session uses roughly 350 MB of memory, including its MCP servers.
+- A reopened session may show up as a new entry on the phone.
+
+## License
+
+[MIT](LICENSE)
