@@ -2,8 +2,8 @@
 
 English · [Türkçe](README.tr.md)
 
-A small macOS tool that keeps your recent **Claude Code** conversations reachable from your phone
-through **Remote Control** (Claude app, Code tab), even after your Mac restarts or Claude Desktop
+A small macOS tool that keeps your recent **Claude Code** conversations reachable through
+**Remote Control** (from the Claude app on your phone, or from Claude on another computer), even after your Mac restarts or Claude Desktop
 quits or updates. It needs no action from you.
 
 > Unofficial community project. It is not made by or affiliated with Anthropic. It only runs the
@@ -11,9 +11,9 @@ quits or updates. It needs no action from you.
 
 ## Why
 
-Remote Control lets you continue a Claude Code session from your phone, but only while the
+Remote Control lets you continue a Claude Code session from another device, but only while the
 session's process is running on the Mac. When Claude Desktop quits or updates, or the Mac
-restarts, those sessions disappear from the phone until you open them again at the Mac.
+restarts, those sessions disappear from your other devices until you open them again at the Mac.
 rc-keeper reopens them in the background, so a home Mac (for example an always-on Mac mini)
 stays reachable.
 
@@ -39,10 +39,10 @@ Pinned sessions are always included, excluded ones never. All of this is configu
 
 ## Menu bar app
 
-`RC Keeper.app` puts a phone icon in the menu bar. A number with `!` next to it means that many
+`RC Keeper.app` puts an antenna icon in the menu bar. A number with `!` next to it means that many
 sessions are waiting for your answer. Click the icon to see:
 
-- the conversations you can reach from your phone, and whether rc-keeper or Desktop keeps each one open,
+- the conversations you can reach over Remote Control, and whether rc-keeper or Desktop keeps each one open,
 - an **Answer…** button for sessions waiting at a startup question. It opens Terminal and you answer,
 - a menu per session: pin, stop, restart, never open, show folder,
 - settings: how many sessions, how many days back, show the icon at login,
@@ -111,7 +111,7 @@ failure*.
 - `--resume` makes one quota check at startup and writes a 0-token synthetic line to the log.
   Idle sessions make no model calls.
 - Each resumed session uses roughly 350 MB of memory, including its MCP servers.
-- A reopened session may show up as a new entry on the phone.
+- A reopened session may show up as a new entry on your other devices.
 
 ## License
 

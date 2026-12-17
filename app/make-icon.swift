@@ -1,4 +1,4 @@
-// Uygulama simgesini (1024 px PNG) çizer: build-app.sh çalıştırır.
+// Draws the app icon (1024 px PNG); run by build-app.sh.
 import AppKit
 
 let size = 1024.0
@@ -9,7 +9,7 @@ let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsH
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
-// macOS simge ızgarası: 1024 tuvalde 824 px yuvarlatılmış kare
+// macOS icon grid: an 824 px rounded square on a 1024 canvas
 let inset = 100.0
 let rect = NSRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
 let path = NSBezierPath(roundedRect: rect, xRadius: 185, yRadius: 185)
@@ -26,10 +26,10 @@ NSGradient(colors: [NSColor(calibratedRed: 0.10, green: 0.42, blue: 0.47, alpha:
                     NSColor(calibratedRed: 0.05, green: 0.20, blue: 0.30, alpha: 1)])!
     .draw(in: path, angle: -90)
 
-// Ortada telefon ve yayın dalgaları (SF Symbol)
+// In the middle: an antenna with radio waves (SF Symbol)
 let cfg = NSImage.SymbolConfiguration(pointSize: 430, weight: .medium)
     .applying(.init(hierarchicalColor: .white))
-if let sym = NSImage(systemSymbolName: "iphone.radiowaves.left.and.right", accessibilityDescription: nil)?
+if let sym = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right", accessibilityDescription: nil)?
     .withSymbolConfiguration(cfg) {
     let s = sym.size
     let scale = min(620 / s.width, 620 / s.height)

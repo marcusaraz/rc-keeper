@@ -3,8 +3,8 @@
 [English](README.md) · Türkçe
 
 Mac yeniden başladığında ya da Claude Desktop kapanıp açıldığında, Claude Code sohbetlerini
-kendiliğinden yeniden açıp **Remote Control** üzerinden telefonda (Claude uygulaması, Code
-sekmesi) görünür tutan küçük bir macOS aracı.
+kendiliğinden yeniden açıp **Remote Control** üzerinden başka cihazlardan (telefondaki Claude
+uygulaması ya da başka bir bilgisayardaki Claude) ulaşılabilir tutan küçük bir macOS aracı.
 
 ## Nasıl çalışır
 
@@ -24,10 +24,10 @@ sekmesi) görünür tutan küçük bir macOS aracı.
 
 ## Menü çubuğu uygulaması
 
-`RC Keeper.app` menü çubuğunda (saatin yanında) bir telefon simgesi gösterir. Simgenin yanında
+`RC Keeper.app` menü çubuğunda (saatin yanında) bir anten simgesi gösterir. Simgenin yanında
 `!` ile bir sayı varsa o kadar sohbet senin onayını bekliyor demektir. Tıklayınca:
 
-- telefonda kaç sohbet olduğu, hangilerini RC Keeper'ın, hangilerini Desktop'ın açık tuttuğu,
+- Remote Control ile kaç sohbete ulaşılabildiği, hangilerini RC Keeper'ın, hangilerini Desktop'ın açık tuttuğu,
 - onay bekleyen sohbetler için **Answer…** düğmesi: Terminal'i açar, soruyu sen cevaplarsın,
 - her sohbet için menü: sabitle, durdur, yeniden başlat, asla açma, klasörü göster,
 - ayarlar: en fazla kaç sohbet, kaç günlük sohbetler, Mac açılınca simgeyi göster,

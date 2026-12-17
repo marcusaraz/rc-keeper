@@ -1,17 +1,16 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
-"""rc-keeper: Claude Code sohbetlerini tmux içinde Remote Control açık tutar.
+"""rc-keeper: keeps Claude Code sessions open with Remote Control inside tmux.
 
-Mac yeniden başladığında ya da Claude Desktop kapanıp açıldığında, en son
-canlı olan sohbetleri `claude --resume <id> --remote-control` ile kendi
-klasörlerinde yeniden açar; böylece telefonda (Claude uygulaması, Code
-sekmesi) görünür kalırlar.
+When the Mac restarts or Claude Desktop quits and reopens, it reopens the
+sessions that were live with `claude --resume <id> --remote-control` in their
+own folders, so they stay visible on the phone (Claude app, Code tab).
 
-Kurallar:
-- Oturum kayıtları (~/.claude/projects/**/*.jsonl) yalnızca okunur.
-- ~/.claude/sessions altındaki yalnızca *.json dosyaları okunur (.key asla).
-- İzinleri gevşeten hiçbir bayrak kullanılmaz.
-- Anthropic'e doğrudan istek atılmaz; yalnızca resmi `claude` komutu çalıştırılır.
+Rules:
+- Session logs (~/.claude/projects/**/*.jsonl) are only read.
+- Under ~/.claude/sessions only *.json files are read (never .key).
+- No permission-loosening flag is ever used.
+- No direct requests to Anthropic; only the official `claude` command is run.
 """
 
 import argparse
@@ -30,7 +29,7 @@ import time
 from pathlib import Path
 
 VERSION = "0.1.0"
-INFO_VERSION = 2  # .jsonl özet önbelleğinin biçimi
+INFO_VERSION = 2  # format of the .jsonl summary cache
 
 HOME = Path.home()
 CLAUDE_DIR = HOME / ".claude"
@@ -50,50 +49,50 @@ TMUX_SOCKET = "rc-keeper"
 TMUX_PREFIX = "rck-"
 
 DEFAULT_CONFIG = {
-    # Araç aynı anda en fazla kaç oturum açık tutsun (Desktop'ın kendi oturumları sayılmaz).
+    # How many sessions the tool keeps open at once (Desktop's own sessions don't count).
     "max_sessions": 8,
-    # Son mesajı bundan eski olan oturumlar açılmaz (sabitlenenler hariç).
+    # Sessions whose last message is older than this are not opened (pinned ones are).
     "max_age_days": 7,
-    # Kontrol aralığı (saniye).
+    # Scan interval (seconds).
     "interval_seconds": 60,
-    # Desktop ya da başka bir uygulama kapanınca (veya Mac yeniden başlayınca)
-    # o sırada canlı olan sohbetleri geri aç.
+    # When Desktop or another app quits (or the Mac restarts), reopen the
+    # sessions that were live at that moment.
     "restore_closed_app_sessions": True,
-    # Hiç kayıt yokken (ilk kurulum, Desktop kapalı) son kullanılanlarla başla.
+    # With nothing known yet (first install, Desktop closed), start with the most recent ones.
     "bootstrap_from_recent": True,
-    # Oturum kimliği (UUID) ya da proje klasörü.
+    # Session ID (UUID) or project folder.
     "pinned": [],
     "excluded": [],
-    # `rc-keeper stop <oturum>` ile durdurulanlar.
+    # Sessions stopped with `rc-keeper stop <session>`.
     "paused": [],
-    # Bunlar bağlanmadan hiçbir oturum açılmaz (ör. ["/Volumes/External"]). Boşken de
-    # klasörü henüz olmayan oturum beklemede kalır ve klasör gelince açılır.
+    # No session opens until these are mounted (e.g. ["/Volumes/External"]). Even when
+    # empty, a session whose folder is missing waits and opens once the folder appears.
     "wait_for_paths": [],
     "claude_path": "/opt/homebrew/bin/claude",
     "tmux_path": "/opt/homebrew/bin/tmux",
-    # null: Claude Code'un kendi varsayılan izin kipi (ayarlarındaki gibi).
-    # İzinleri gevşeten kipler (bypassPermissions) kabul edilmez.
+    # null: Claude Code's own default permission mode (as in its settings).
+    # Permission-loosening modes (bypassPermissions) are rejected.
     "permission_mode": None,
-    # Claude in Chrome: false -> --no-chrome (gözetimsiz oturumlar tarayıcını kullanmaz;
-    # ayrıca ilk açılıştaki "Chrome extension detected" sorusu oturumu bekletmez),
-    # true -> --chrome, null -> Claude Code ayarına bırak.
+    # Claude in Chrome: false -> --no-chrome (unattended sessions don't use your browser,
+    # and the first-run "Chrome extension detected" question doesn't block startup),
+    # true -> --chrome, null -> leave it to Claude Code's setting.
     "chrome": False,
-    # Oturum bu sürede açılmazsa hata sayılır.
+    # A session that hasn't started within this time counts as failed.
     "start_timeout_seconds": 180,
-    # Remote Control bu sürede bağlanmazsa oturum yeniden başlatılır.
+    # If Remote Control doesn't connect within this time, the session is restarted.
     "rc_timeout_seconds": 600,
 }
 
 ALLOWED_PERMISSION_MODES = {"default", "manual", "acceptEdits", "plan", "auto", "dontAsk"}
 
-# Oturumlara aktarılan ortam değişkenleri. Bunların dışındakiler (ör. Claude
-# Desktop'tan sızan ANTHROPIC_*, CLAUDE_CODE_*) taşınmaz.
+# Environment variables passed to sessions. Nothing else is carried over (e.g.
+# ANTHROPIC_*, CLAUDE_CODE_* leaking in from Claude Desktop).
 ENV_ALLOW = ("HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
 
 log = logging.getLogger("rc-keeper")
 
 
-# ---------------------------------------------------------------- yardımcılar
+# ---------------------------------------------------------------- helpers
 
 def now():
     return time.time()
@@ -142,7 +141,7 @@ def write_json(path, data):
 
 
 class Locked:
-    """Daemon ve komutlar aynı anda ayar/durum dosyasını değiştirmesin."""
+    """Keep the daemon and commands from changing the config/state files at the same time."""
 
     def __enter__(self):
         STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -185,7 +184,7 @@ def setup_logging(to_stderr=False):
         log.addHandler(s)
 
 
-# ---------------------------------------------------------------- ayar ve durum
+# ---------------------------------------------------------------- config and state
 
 def load_config():
     cfg = copy.deepcopy(DEFAULT_CONFIG)
@@ -207,9 +206,9 @@ def save_config(cfg):
 
 def load_state():
     st = read_json(STATE_PATH, {})
-    st.setdefault("known", {})     # başka uygulamada (Desktop, terminal) canlı görülen oturumlar
-    st.setdefault("managed", {})   # rc-keeper'ın tmux'ta açtığı oturumlar
-    st.setdefault("info", {})      # .jsonl'den okunan özet (önbellek)
+    st.setdefault("known", {})     # sessions seen live in another app (Desktop, terminal)
+    st.setdefault("managed", {})   # sessions rc-keeper opened in tmux
+    st.setdefault("info", {})      # summaries read from .jsonl (cache)
     st.setdefault("bootstrapped", False)
     return st
 
@@ -218,10 +217,10 @@ def save_state(st):
     write_json(STATE_PATH, st)
 
 
-# ---------------------------------------------------------------- süreçler
+# ---------------------------------------------------------------- processes
 
 def ps_table():
-    """pid -> (ppid, başlangıç zamanı)"""
+    """pid -> (ppid, start time)"""
     out = run(["/bin/ps", "-axo", "pid=,ppid=,lstart="]).stdout
     table = {}
     for line in out.splitlines():
@@ -255,7 +254,7 @@ def descendants(ps, roots):
 
 
 def read_registry(ps):
-    """~/.claude/sessions/*.json: şu an çalışan Claude Code süreçleri."""
+    """~/.claude/sessions/*.json: the Claude Code processes running now."""
     entries = []
     if not REGISTRY_DIR.is_dir():
         return entries
@@ -296,14 +295,14 @@ def write_tmux_conf():
         "set -g remain-on-exit off\n"
         "set -g exit-empty on\n"
         "set -g status off\n"
-        # Ok tuşları (ESC [ B) parça parça gelirse tek başına Esc sanılmasın; soru ekranında Esc = çık.
+        # Arrow keys (ESC [ B) arriving in pieces must not read as a lone Esc; Esc means "exit" on a question screen.
         "set -s escape-time 300\n",
         encoding="utf-8",
     )
 
 
 def tmux_sessions(cfg):
-    """tmux oturum adı -> pane pid"""
+    """tmux session name -> pane pid"""
     r = run(tmux_cmd(cfg, "list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}"))
     res = {}
     if r.returncode != 0:
@@ -324,10 +323,10 @@ def tmux_kill(cfg, name):
     run(tmux_cmd(cfg, "kill-session", "-t", "=" + name))
 
 
-# ---------------------------------------------------------------- oturum kayıtları (salt okunur)
+# ---------------------------------------------------------------- session logs (read only)
 
 def index_session_files():
-    """oturum kimliği -> .jsonl yolu (yalnızca proje klasörünün ilk düzeyi; alt ajanlar hariç)"""
+    """session ID -> .jsonl path (top level of each project folder only; subagents excluded)"""
     idx = {}
     if not PROJECTS_DIR.is_dir():
         return idx
@@ -338,8 +337,8 @@ def index_session_files():
             for f in os.scandir(d.path):
                 if f.name.endswith(".jsonl") and f.is_file():
                     sid = f.name[:-6]
-                    # Aynı oturum birden çok proje klasöründe olabilir (ör. aynı klasöre
-                    # sembolik bağlantı ve gerçek yolla girilmiş). Güncel olan, en son yazılandır.
+                    # The same session can sit in several project folders (e.g. the folder was
+                    # opened through a symlink and its real path). The current one is the newest.
                     old = idx.get(sid)
                     if old is None or f.stat().st_mtime > os.stat(old).st_mtime:
                         idx[sid] = f.path
@@ -356,7 +355,7 @@ def _parse_ts(s):
 
 
 def _apply_line(info, line, prefer_existing):
-    """Bir kayıt satırından başlık, son istem ve son etkinliği çıkarır."""
+    """Extracts title, last prompt and last activity from one log record."""
     def setv(key, val):
         if val is None:
             return
@@ -384,7 +383,7 @@ def _apply_line(info, line, prefer_existing):
         except Exception:
             return
         msg = rec.get("message") if isinstance(rec.get("message"), dict) else {}
-        # --resume, model çağırmadan "<synthetic>" bir yanıt yazar; etkinlik sayılmaz.
+        # --resume writes a "<synthetic>" reply without calling the model; not counted as activity.
         if msg.get("model") == "<synthetic>":
             return
         if rec.get("type") in ("user", "assistant") and not rec.get("isSidechain"):
@@ -410,7 +409,7 @@ def _reverse_lines(f, end, chunk=1 << 20):
 
 
 def _last_newline_end(f, chunk=1 << 16):
-    """Son tam satırın bittiği konum (yazılmakta olan yarım satır hariç)."""
+    """Offset where the last complete line ends (a half-written line is excluded)."""
     f.seek(0, 2)
     pos = f.tell()
     while pos > 0:
@@ -424,7 +423,7 @@ def _last_newline_end(f, chunk=1 << 16):
 
 
 def _first_cwd(f, max_lines=200):
-    """Oturumun başladığı klasör (claude --resume bu klasörde çalıştırılmalı)."""
+    """The folder the session started in (claude --resume must run there)."""
     f.seek(0)
     for i, line in enumerate(f):
         if i >= max_lines:
@@ -440,14 +439,14 @@ def _first_cwd(f, max_lines=200):
 
 
 def session_info(sid, path, cache):
-    """.jsonl'den özet bilgi. Dosya yalnızca okunur; eklenen kısım artımlı taranır."""
+    """Summary from the .jsonl. The file is only read; appended data is scanned incrementally."""
     try:
         st = os.stat(path)
     except OSError:
         return None
     c = cache.get(sid)
     if c and c.get("v") != INFO_VERSION:
-        c = None  # özet biçimi değişti: baştan oku
+        c = None  # summary format changed: read from the start
     if c and c.get("path") == path and c.get("mtime") == st.st_mtime and c.get("size") == st.st_size:
         return c
     try:
@@ -495,7 +494,7 @@ def project_name(cwd):
     return os.path.basename(base.rstrip("/")) or base
 
 
-# ---------------------------------------------------------------- hazır mı?
+# ---------------------------------------------------------------- readiness
 
 def network_ready():
     r = run(["/usr/sbin/scutil", "-r", "api.anthropic.com"], timeout=10)
@@ -504,7 +503,7 @@ def network_ready():
 
 
 def readiness(cfg):
-    """(hazır mı, neden)"""
+    """(ready, reason)"""
     for p in ("claude_path", "tmux_path"):
         if not os.access(cfg[p], os.X_OK):
             return False, "%s not found: %s" % (p, cfg[p])
@@ -516,10 +515,10 @@ def readiness(cfg):
     return True, ""
 
 
-# ---------------------------------------------------------------- karar
+# ---------------------------------------------------------------- decisions
 
 def resolve_ids(values, idx, extra_ids):
-    """Ayar listesindeki kimlik öneklerini tam kimliğe, klasörleri kendisine çevirir."""
+    """Turns ID prefixes in a config list into full IDs; folders stay folders."""
     ids, folders = set(), []
     all_ids = set(idx) | set(extra_ids)
     for v in values:
@@ -550,13 +549,13 @@ def observe(cfg):
 
 
 def decide(cfg, st, facts, t, ready):
-    """Durumu günceller (st, çağıranın kopyası olabilir); yapılacak işleri ve tablo satırlarını döndürür."""
+    """Updates the state (st may be the caller's copy); returns the actions to take and the table rows."""
     ps, idx = facts["ps"], facts["files"]
     known, managed, cache = st["known"], st["managed"], st["info"]
     others, ours = facts["others_live"], facts["ours_live"]
     actions, rows = [], {}
 
-    # 1) Başka uygulamalardaki canlı oturumları öğren; kapananları sınıflandır.
+    # 1) Learn the sessions live in other apps; classify the ones that closed.
     for sid, entries in others.items():
         e = entries[0]
         k = known.setdefault(sid, {})
@@ -573,7 +572,7 @@ def decide(cfg, st, facts, t, ready):
         else:
             log.info("%s closed because its app quit or the Mac restarted; reopening.", short(sid))
 
-    # 2) Adaylar
+    # 2) Candidates
     pinned, pinned_dirs = resolve_ids(cfg.get("pinned") or [], idx, known)
     excluded, excluded_dirs = resolve_ids(cfg.get("excluded") or [], idx, known)
     paused, _ = resolve_ids(cfg.get("paused") or [], idx, known)
@@ -600,7 +599,7 @@ def decide(cfg, st, facts, t, ready):
         path = idx.get(sid)
         info = session_info(sid, path, cache) if path else None
         k = known.get(sid, {})
-        # Başlangıç klasörü: canlı süreçten ya da kaydın ilk satırlarından.
+        # Start folder: from the live process or from the first lines of the log.
         cwd = k.get("cwd") or (info or {}).get("cwd0") or (info or {}).get("cwd")
         row = {"sid": sid, "project": project_name(cwd), "title": display_title(sid, info, k),
                "cwd": cwd, "last_activity": (info or {}).get("last_activity"),
@@ -630,7 +629,7 @@ def decide(cfg, st, facts, t, ready):
     for sid in eligible[limit:]:
         rows[sid]["state"], rows[sid]["note"] = "over limit", "at most %d sessions" % limit
 
-    # 3) Çalışanları denetle
+    # 3) Check the running ones
     tm = facts["tmux"]
     for sid in list(managed):
         m = managed[sid]
@@ -648,9 +647,9 @@ def decide(cfg, st, facts, t, ready):
             continue
         if not running:
             if m.get("started_at"):
-                # tmux oturumu yok: claude süreci kapanmış ya da öldürülmüş.
+                # no tmux session: the claude process exited or was killed.
                 if m.get("healthy_since") and t - m["healthy_since"] > 600:
-                    m["attempts"] = 0  # uzun süre sağlıklıydı: ilk düşüş sayılır
+                    m["attempts"] = 0  # it was healthy for long: count this as a first drop
                 fail(m, t, "process exited")
                 m["started_at"] = None
             continue
@@ -673,7 +672,7 @@ def decide(cfg, st, facts, t, ready):
             row["state"] = "starting"
             screen = tmux_capture(cfg, name)
             if waiting_for_input(screen):
-                # Bir soru ekranı var: araç cevaplamaz, öldürmez; kullanıcı bağlanıp cevaplar.
+                # A question is on screen: the tool neither answers nor kills it; the user attaches and answers.
                 row["state"] = "needs input"
                 row["note"] = "to answer: rc-keeper attach %s" % short(sid)
             elif age > float(cfg["start_timeout_seconds"]):
@@ -687,7 +686,7 @@ def decide(cfg, st, facts, t, ready):
                 log.info("%s: %s", short(sid), row["note"])
             m["last_state"] = row["state"]
 
-    # 4) Açılacaklar
+    # 4) Sessions to open
     for sid in wanted:
         m = managed.get(sid, {})
         row = rows[sid]
@@ -713,7 +712,7 @@ def decide(cfg, st, facts, t, ready):
 
 def fail(m, t, reason):
     m["attempts"] = int(m.get("attempts") or 0) + 1
-    # İlk düşüşte hemen, üst üste düşüşlerde 1, 2, 4 ... en fazla 30 dakika sonra.
+    # Right away on the first drop; on repeated drops after 1, 2, 4 ... up to 30 minutes.
     delay = 0 if m["attempts"] == 1 else min(60 * 2 ** (m["attempts"] - 2), 1800)
     m["next_try"] = t + delay
     m["last_error"] = reason
@@ -739,7 +738,7 @@ def classify_screen(text):
     return ("on screen: " + lines[-1][:120]) if lines else "failed to start (no output)"
 
 
-# ---------------------------------------------------------------- uygulama
+# ---------------------------------------------------------------- applying actions
 
 def start_session(cfg, st, sid, rows):
     row = rows[sid]
@@ -786,7 +785,7 @@ def tick(dry_run=False):
         ready, why = readiness(cfg)
         facts = observe(cfg)
         t = now()
-        log.disabled = dry_run  # deneme taramaları kayda yazmasın
+        log.disabled = dry_run  # dry runs must not write to the log
         try:
             actions, rows = decide(cfg, work, facts, t, ready)
         finally:
@@ -805,7 +804,7 @@ def prune_cache(st, facts):
     for sid in list(st["info"]):
         if sid not in keep and sid not in facts["files"]:
             st["info"].pop(sid, None)
-    # Uzun süredir görülmeyen ve kapatılmış olanları unut.
+    # Forget sessions that closed and haven't been seen for a long time.
     cutoff = now() - 30 * 86400
     for sid in list(st["known"]):
         k = st["known"][sid]
@@ -814,7 +813,7 @@ def prune_cache(st, facts):
             st["info"].pop(sid, None)
 
 
-# ---------------------------------------------------------------- servis
+# ---------------------------------------------------------------- service
 
 _stop = False
 
@@ -888,10 +887,10 @@ def service_stop(cfg):
     return 0
 
 
-# ---------------------------------------------------------------- komutlar
+# ---------------------------------------------------------------- commands
 
 def find_session(arg):
-    """Kullanıcının yazdığı kimliği/öneki tam oturum kimliğine çevirir."""
+    """Turns the ID or prefix the user typed into a full session ID."""
     st = load_state()
     ids = set(index_session_files()) | set(st["known"]) | set(st["managed"])
     if arg in ids:
@@ -960,7 +959,7 @@ def cmd_start(args):
         if m:
             m["next_try"], m["attempts"] = 0, 0
         else:
-            # Hiç bilinmiyorsa aday olsun diye sabitlemeden ekle.
+            # If it isn't known at all, add it (without pinning) so it becomes a candidate.
             st["managed"][sid] = {"tmux": TMUX_PREFIX + short(sid)}
         save_state(st)
     tick()
@@ -1055,7 +1054,7 @@ def cmd_status(args):
     print_rows(rows, facts, st)
 
 
-# Menü çubuğu uygulamasının ve kullanıcının değiştirebileceği ayarlar: ad -> (tür, alt, üst)
+# Settings the menu bar app and the user may change: name -> (type, min, max)
 SETTABLE = {
     "max_sessions": (int, 1, 50),
     "max_age_days": (int, 0, 365),

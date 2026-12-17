@@ -1,12 +1,12 @@
-// RC Keeper menü çubuğu uygulaması.
-// İnce bir kabuk: bütün iş `rc-keeper` komutunda. Uygulama yalnızca
-// `rc-keeper status --json` okur ve kullanıcı bir düğmeye basınca komut çalıştırır.
+// RC Keeper menu bar app.
+// A thin shell: all the work happens in the `rc-keeper` command. The app only reads
+// `rc-keeper status --json` and runs a command when the user presses a button.
 
 import AppKit
 import ServiceManagement
 import SwiftUI
 
-// MARK: - Veri
+// MARK: - Data
 
 struct SessionRow: Decodable, Identifiable, Hashable {
     let sid: String
@@ -40,8 +40,8 @@ enum Group: CaseIterable {
     var title: String {
         switch self {
         case .waiting: return "Needs your answer"
-        case .kept: return "On your phone"
-        case .desktop: return "On your phone"
+        case .kept: return "Reachable via Remote Control"
+        case .desktop: return "Reachable via Remote Control"
         case .other: return "Not opened"
         }
     }
@@ -55,10 +55,10 @@ enum Group: CaseIterable {
     }
 }
 
-// MARK: - Komut çalıştırma
+// MARK: - Running commands
 
 enum CLI {
-    /// Kurulu çekirdek (iç diskteki kopya); yoksa PATH'teki bağlantı.
+    /// The installed core (the copy on the internal disk); otherwise the link on PATH.
     static var program: String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [home + "/Library/Application Support/rc-keeper/rc-keeper",
@@ -91,8 +91,8 @@ enum CLI {
         }
     }
 
-    /// Soru ekranları için Terminal uygulamasında `rc-keeper attach` açar.
-    /// Cevabı kullanıcı verir; uygulama hiçbir soruyu kendisi cevaplamaz.
+    /// Opens `rc-keeper attach` in Terminal for startup questions.
+    /// The user gives the answer; the app never answers a question itself.
     static func openInTerminal(_ sid: String) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rc-keeper", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -167,14 +167,14 @@ final class Model: ObservableObject {
 
     func rows(_ g: Group) -> [SessionRow] { status?.sessions.filter { Group.of($0) == g } ?? [] }
 
-    /// Telefondan ulaşılabilenler: RC Keeper'ın ve Desktop'ın açık tuttukları, en son kullanılan önce.
-    var phoneRows: [SessionRow] {
+    /// Sessions reachable over Remote Control: those RC Keeper and Desktop keep open, most recent first.
+    var remoteRows: [SessionRow] {
         (status?.sessions.filter { [.kept, .desktop].contains(Group.of($0)) } ?? [])
             .sorted { ($0.last_activity ?? 0) > ($1.last_activity ?? 0) }
     }
 }
 
-// MARK: - Oturum açılışında başlama
+// MARK: - Start at login
 
 enum LoginItem {
     static var enabled: Bool { SMAppService.mainApp.status == .enabled }
@@ -188,24 +188,24 @@ enum LoginItem {
     }
 }
 
-// MARK: - Görünüm
+// MARK: - Views
 
 @main
 struct RCKeeperApp: App {
     @StateObject private var model = Model()
 
     init() {
-        // uninstall.sh bu bayrakla çağırır: giriş öğesini sil ve çık.
+        // uninstall.sh calls this flag: remove the login item and quit.
         if CommandLine.arguments.contains("--unregister-login-item") {
             _ = LoginItem.set(false)
             exit(0)
         }
-        // Geliştirme: paneli bir PNG'ye çizip çık (build-app.sh --snapshot <dosya>).
+        // Development: draw the panel into a PNG and quit (--snapshot <file>).
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             Snapshot.write(to: CommandLine.arguments[i + 1])
             exit(0)
         }
-        // İlk açılışta: Mac açılınca menü simgesi de gelsin (Ayarlar'dan kapatılabilir).
+        // On first launch: show the menu bar icon at login too (can be turned off in Settings).
         let key = "loginItemConfigured"
         if !UserDefaults.standard.bool(forKey: key) {
             _ = LoginItem.set(true)
@@ -229,12 +229,12 @@ struct MenuLabel: View {
         if model.status == nil && model.error != nil {
             Image(systemName: "exclamationmark.triangle")
         } else if model.waitingCount > 0 {
-            Image(systemName: "iphone.radiowaves.left.and.right")
+            Image(systemName: "antenna.radiowaves.left.and.right")
             Text("\(model.waitingCount)!")
         } else if !model.serviceRunning && model.status != nil {
-            Image(systemName: "iphone.slash")
+            Image(systemName: "antenna.radiowaves.left.and.right.slash")
         } else {
-            Image(systemName: "iphone.radiowaves.left.and.right")
+            Image(systemName: "antenna.radiowaves.left.and.right")
         }
     }
 }
@@ -263,10 +263,10 @@ struct PanelView: View {
             }
             if let s = model.status {
                 if expandAll {
-                    lists  // resim çizerken kaydırma alanı içeriği göstermez
+                    lists  // a scroll view shows no content when drawn into an image
                 } else {
-                    // Menü penceresi kaydırma alanına kendiliğinden yükseklik vermez (0'a çöker):
-                    // içeriğin boyunu ölç, en fazla 460 pt olacak şekilde açıkça ver.
+                    // A menu bar window gives a scroll view no height of its own (it collapses to 0):
+                    // measure the content and set the height explicitly, at most 460 pt.
                     ScrollView {
                         lists.padding(.trailing, 4)
                             .background(GeometryReader { g in
@@ -292,12 +292,12 @@ struct PanelView: View {
     var lists: some View {
         VStack(alignment: .leading, spacing: 12) {
             waitingSection
-            section(.kept, rows: model.phoneRows, empty: "No sessions on your phone right now.")
+            section(.kept, rows: model.remoteRows, empty: "No sessions are reachable right now.")
             collapsible(.other, rows: model.rows(.other), open: $showOther)
         }
     }
 
-    // Başlık: servis durumu ve sayılar
+    // Header: service status and counts
     var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -314,7 +314,7 @@ struct PanelView: View {
 
     func summary(_ s: Status) -> String {
         let kept = s.live ?? 0, desk = s.others_live ?? 0
-        var t = "On your phone: \(kept + desk) · \(kept)/\(s.max_sessions) by RC Keeper, \(desk) by Desktop"
+        var t = "Reachable: \(kept + desk) · \(kept)/\(s.max_sessions) by RC Keeper, \(desk) by Desktop"
         if !s.ready, let r = s.reason, !r.isEmpty { t += "\nSystem not ready: \(r)" }
         return t
     }
@@ -331,7 +331,7 @@ struct PanelView: View {
         return model.serviceRunning ? "Running" : "Stopped"
     }
 
-    // Onay bekleyenler: en üstte, açık bir düğmeyle
+    // Sessions waiting for an answer: at the top, with a clear button
     @ViewBuilder var waitingSection: some View {
         let rows = model.rows(.waiting)
         if !rows.isEmpty {
@@ -530,7 +530,7 @@ struct PanelView: View {
     }
 }
 
-// MARK: - Geliştirme yardımcısı
+// MARK: - Development helper
 
 enum Snapshot {
     @MainActor static func write(to path: String) {

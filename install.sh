@@ -1,6 +1,6 @@
 #!/bin/bash
-# rc-keeper kurulumu: betiği iç diske kopyalar, LaunchAgent'ı kurar ve başlatır.
-# Tekrar çalıştırmak güvenlidir (güncelleme için de bunu kullan).
+# Installs rc-keeper: copies the script to the internal disk, installs and starts the LaunchAgent.
+# Safe to run again (use it to update, too).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,18 +28,18 @@ TMUX_BIN="$(find_bin tmux)"
 [[ -n "$CLAUDE_BIN" ]] || die "the claude command was not found (install the Claude Code CLI)."
 [[ -n "$TMUX_BIN" ]] || die "tmux was not found. Install it: brew install tmux"
 
-# launchd'de PATH eksik olur: oturumların araçları (git, node, ...) bulabilmesi için
-# kullanıcının oturum açma kabuğundaki PATH'i kaydet.
+# launchd's PATH is minimal: save the PATH of the user's login shell so that
+# sessions can find their tools (git, node, ...).
 LOGIN_PATH="$("${SHELL:-/bin/zsh}" -lc 'printf %s "$PATH"' 2>/dev/null || true)"
 [[ -n "$LOGIN_PATH" ]] || LOGIN_PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-# Hangi üst klasörleri biz oluşturduk? uninstall.sh boşsa yalnızca bunları siler.
+# Which parent folders did we create? uninstall.sh removes only these, and only if empty.
 CREATED=()
 for d in "$HOME/.local" "$HOME/.local/bin" "$HOME/.local/state" "$HOME/.config"; do
   [[ -d "$d" ]] || CREATED+=("$d")
 done
 mkdir -p "$HOME/.local/state" "$APP_DIR" "$BIN_DIR" "$LOG_DIR" "$HOME/Library/LaunchAgents" "$(dirname "$CONFIG")"
-# İç diske kopyala: proje harici diskteyse de açılışta çalışsın.
+# Copy to the internal disk so it runs at login even if the project lives on an external disk.
 install -m 755 "$HERE/rc-keeper" "$APP_DIR/rc-keeper"
 ln -sfn "$APP_DIR/rc-keeper" "$BIN_DIR/rc-keeper"
 [[ -f "$APP_DIR/created-dirs" ]] || printf '%s\n' "${CREATED[@]+"${CREATED[@]}"}" > "$APP_DIR/created-dirs"
@@ -69,7 +69,7 @@ with open(config, "w", encoding="utf-8") as f:
     f.write("\n")
 PY
 
-# Eski sürüm yüklüyse kaldır ve tamamen inmesini bekle (bootout eşzamansız).
+# If an older version is loaded, unload it and wait until it is gone (bootout is asynchronous).
 if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   for _ in $(seq 1 30); do
@@ -79,7 +79,7 @@ if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
 fi
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
-# Menü çubuğu uygulaması (isteğe bağlı: Swift derleyicisi yoksa atlanır).
+# Menu bar app (optional: skipped without a Swift compiler).
 APP_NAME="RC Keeper.app"
 if [[ "${RC_KEEPER_NO_APP:-}" != "1" ]] && command -v swiftc >/dev/null 2>&1; then
   if "$HERE/app/build-app.sh" >/dev/null; then

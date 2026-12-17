@@ -1,6 +1,6 @@
 #!/bin/bash
-# rc-keeper'ı tamamen kaldırır: servis, araçtaki tmux oturumları, kopyalanan betik,
-# ayar, durum ve kayıtlar. Claude Code'un kendi dosyalarına (~/.claude) dokunmaz.
+# Removes rc-keeper completely: the service, its tmux sessions, the copied script,
+# config, state and logs. Claude Code's own files (~/.claude) are not touched.
 set -uo pipefail
 
 LABEL="local.rc-keeper"
@@ -11,7 +11,7 @@ CONFIG_DIR="$HOME/.config/rc-keeper"
 STATE_DIR="$HOME/.local/state/rc-keeper"
 LOG_DIR="$HOME/Library/Logs/rc-keeper"
 
-# Menü çubuğu uygulaması: kapat, giriş öğesini sil, uygulamayı kaldır.
+# Menu bar app: quit it, remove its login item, delete it.
 APP_PATH="$(cat "$APP_DIR/app-path" 2>/dev/null || true)"
 pkill -x "RC Keeper" 2>/dev/null || true
 if [[ -n "$APP_PATH" && -d "$APP_PATH" ]]; then
@@ -22,7 +22,7 @@ defaults delete local.rc-keeper.menubar 2>/dev/null || true
 rm -rf "${TMPDIR:-/tmp}/rc-keeper"
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Service stopped." || true
-# bootout eşzamansız: servis tamamen inmeden dosyaları silersek yeniden yazabilir.
+# bootout is asynchronous: if we delete files before the service is gone it may write them again.
 for _ in $(seq 1 30); do
   launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || pgrep -f "rc-keeper/rc-keeper run" >/dev/null || break
   sleep 0.5
@@ -40,7 +40,7 @@ CREATED_DIRS="$(cat "$APP_DIR/created-dirs" 2>/dev/null || true)"
 rm -f "$PLIST"
 if [[ -L "$BIN_LINK" ]]; then rm -f "$BIN_LINK"; fi
 rm -rf "$APP_DIR" "$CONFIG_DIR" "$STATE_DIR" "$LOG_DIR"
-# Kurulumun oluşturduğu üst klasörler, boş kaldıysa (en derindekiler önce).
+# Parent folders created by the installer, if empty (deepest first).
 printf '%s\n' "$CREATED_DIRS" | sort -r | while read -r d; do
   [[ -n "$d" ]] && rmdir "$d" 2>/dev/null || true
 done

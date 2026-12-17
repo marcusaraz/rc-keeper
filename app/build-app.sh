@@ -1,5 +1,5 @@
 #!/bin/zsh
-# "RC Keeper.app" menü çubuğu uygulamasını derler: app/build/RC Keeper.app
+# Builds the "RC Keeper.app" menu bar app: app/build/RC Keeper.app
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="build/RC Keeper.app"
@@ -37,7 +37,7 @@ plistlib.dump({
     "CFBundleShortVersionString": sys.argv[2],
     "CFBundleVersion": sys.argv[2],
     "LSMinimumSystemVersion": "13.0",
-    "LSUIElement": True,          # yalnızca menü çubuğunda; Dock'ta yer kaplamaz
+    "LSUIElement": True,          # menu bar only; no Dock icon
     "LSApplicationCategoryType": "public.app-category.developer-tools",
     "NSHumanReadableCopyright": "MIT License",
 }, open(sys.argv[1], "wb"))
