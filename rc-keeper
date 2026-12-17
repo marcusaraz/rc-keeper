@@ -66,7 +66,7 @@ DEFAULT_CONFIG = {
     "excluded": [],
     # `rc-keeper stop <oturum>` ile durdurulanlar.
     "paused": [],
-    # Bunlar bağlanmadan hiçbir oturum açılmaz (ör. ["/Volumes/SSD"]). Boşken de
+    # Bunlar bağlanmadan hiçbir oturum açılmaz (ör. ["/Volumes/External"]). Boşken de
     # klasörü henüz olmayan oturum beklemede kalır ve klasör gelince açılır.
     "wait_for_paths": [],
     "claude_path": "/opt/homebrew/bin/claude",
@@ -337,7 +337,12 @@ def index_session_files():
         try:
             for f in os.scandir(d.path):
                 if f.name.endswith(".jsonl") and f.is_file():
-                    idx[f.name[:-6]] = f.path
+                    sid = f.name[:-6]
+                    # Aynı oturum birden çok proje klasöründe olabilir (ör. aynı klasöre
+                    # sembolik bağlantı ve gerçek yolla girilmiş). Güncel olan, en son yazılandır.
+                    old = idx.get(sid)
+                    if old is None or f.stat().st_mtime > os.stat(old).st_mtime:
+                        idx[sid] = f.path
         except OSError:
             pass
     return idx
