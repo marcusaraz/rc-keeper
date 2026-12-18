@@ -11,20 +11,13 @@ CONFIG_DIR="$HOME/.config/rc-keeper"
 STATE_DIR="$HOME/.local/state/rc-keeper"
 LOG_DIR="$HOME/Library/Logs/rc-keeper"
 
-# Menu bar app: quit it, remove its login item, delete it.
 APP_PATH="$(cat "$APP_DIR/app-path" 2>/dev/null || true)"
 pkill -x "RC Keeper" 2>/dev/null || true
-if [[ -n "$APP_PATH" && -d "$APP_PATH" ]]; then
-  "$APP_PATH/Contents/MacOS/RC Keeper" --unregister-login-item 2>/dev/null || true
-  rm -rf "$APP_PATH" && echo "Menu bar app removed."
-fi
-defaults delete local.rc-keeper.menubar 2>/dev/null || true
-rm -rf "${TMPDIR:-/tmp}/rc-keeper"
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "Service stopped." || true
 # bootout is asynchronous: if we delete files before the service is gone it may write them again.
 for _ in $(seq 1 30); do
-  launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || pgrep -f "rc-keeper/rc-keeper run" >/dev/null || break
+  launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || pgrep -f "rc-keeper/rc-keeper run|rc-keeper-agent" >/dev/null || break
   sleep 0.5
 done
 
@@ -35,6 +28,16 @@ if [[ -n "$TMUX_BIN" ]]; then
   "$TMUX_BIN" -L rc-keeper kill-server 2>/dev/null && echo "rc-keeper sessions closed." || true
 fi
 rm -f "${TMUX_TMPDIR:-/private/tmp}/tmux-$(id -u)/rc-keeper"
+
+# Menu bar app, removed after the service: the service runs a program inside the app.
+if [[ -n "$APP_PATH" && -d "$APP_PATH" ]]; then
+  "$APP_PATH/Contents/MacOS/RC Keeper" --unregister-login-item 2>/dev/null || true
+  rm -rf "$APP_PATH" && echo "Menu bar app removed."
+fi
+defaults delete local.rc-keeper.menubar 2>/dev/null || true
+# defaults leaves an empty file behind.
+rm -f "$HOME/Library/Preferences/local.rc-keeper.menubar.plist"
+rm -rf "${TMPDIR:-/tmp}/rc-keeper"
 
 CREATED_DIRS="$(cat "$APP_DIR/created-dirs" 2>/dev/null || true)"
 rm -f "$PLIST"
