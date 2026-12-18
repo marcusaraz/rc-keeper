@@ -62,6 +62,20 @@ Açılışta çalışması için: System Settings > Users & Groups > *Automatica
 (FileVault açıksa yoktur; yeniden başlatmadan sonra bir kez şifre gerekir). Energy ayarlarında
 uykuyu kapat, *Start up automatically after a power failure* seçeneğini aç.
 
+### Klasör erişimi
+
+macOS bir kez **RC Keeper**'ın Belgeler klasörüne ya da harici diske erişip erişemeyeceğini sorar.
+İzin ver: Claude Code okuyamadığı bir klasörde oturum açamaz. Servis, bu izin RC Keeper'a ait olsun
+diye uygulamanın içindeki küçük bir programla (`rc-keeper-agent`) çalışır.
+
+Uygulama varsayılan olarak ad-hoc imzalanır; macOS izni bu imzaya bağladığı için her yeniden
+derlemeden sonra tekrar sorar. Kendi sertifikanla imzalayıp izni güncellemelerde korumak için:
+
+```bash
+echo "Developer ID Application: Adın (TAKIMID)" > ~/.config/rc-keeper/sign-identity
+./install.sh
+```
+
 ## Komutlar
 
 | Komut | İş |

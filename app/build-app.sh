@@ -49,8 +49,13 @@ PY
 
 # Ad-hoc signature by default. macOS ties the folder access you allow to this signature,
 # so with an ad-hoc one you allow it again after each rebuild. A stable identity avoids
-# that: RC_KEEPER_SIGN_IDENTITY="Developer ID Application: …" app/build-app.sh
-SIGN="${RC_KEEPER_SIGN_IDENTITY:--}"
+# that: RC_KEEPER_SIGN_IDENTITY="Developer ID Application: …" app/build-app.sh, or put
+# the identity's name in ~/.config/rc-keeper/sign-identity to use it on every build.
+SIGN_FILE="$HOME/.config/rc-keeper/sign-identity"
+SIGN="${RC_KEEPER_SIGN_IDENTITY:-}"
+[[ -z "$SIGN" && -f "$SIGN_FILE" ]] && SIGN="$(head -n1 "$SIGN_FILE")"
+SIGN="${SIGN:--}"
+echo "Signing with: $([[ "$SIGN" == "-" ]] && echo ad-hoc || echo "$SIGN")"
 codesign --force --sign "$SIGN" --identifier local.rc-keeper.agent "$APP/Contents/MacOS/rc-keeper-agent" >/dev/null
 codesign --force --sign "$SIGN" "$APP" >/dev/null
 rm -rf build/RCKeeper-* build/agent-* build/make-icon build/icon.iconset

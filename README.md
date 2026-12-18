@@ -79,6 +79,20 @@ Automatically log in as*. This is not available while FileVault is on; then rc-k
 you log in. In *Energy* settings, turn off sleep and turn on *Start up automatically after a power
 failure*.
 
+### Folder access
+
+macOS asks once whether **RC Keeper** may access your Documents folder or a removable volume.
+Allow it: Claude Code cannot start a session in a folder it cannot read. The service runs through
+a small program inside the app (`rc-keeper-agent`) so that this access belongs to RC Keeper.
+
+The app is signed ad-hoc by default, and macOS ties the access to that signature, so it asks again
+after a rebuild. To sign with your own certificate and keep the access across updates:
+
+```bash
+echo "Developer ID Application: Your Name (TEAMID)" > ~/.config/rc-keeper/sign-identity
+./install.sh
+```
+
 ## Commands
 
 | Command | What it does |
