@@ -28,7 +28,9 @@ uygulaması ya da başka bir bilgisayardaki Claude) ulaşılabilir tutan küçü
 `!` ile bir sayı varsa o kadar sohbet senin onayını bekliyor demektir. Tıklayınca:
 
 - Remote Control ile kaç sohbete ulaşılabildiği, hangilerini RC Keeper'ın, hangilerini Desktop'ın açık tuttuğu,
-- onay bekleyen sohbetler için **Answer…** düğmesi: Terminal'i açar, soruyu sen cevaplarsın,
+- klasör güveni sorusunda bekleyen sohbetler için klasörle birlikte **Trust folder** / **Don't trust**
+  düğmeleri. Cevap senin tıklamandır: rc-keeper ekranda tam bu sorunun olduğunu ve seçtiğin seçeneğin
+  işaretli olduğunu kontrol edip Enter'a basar. Diğer sorular için **Answer…** düğmesi Terminal'i açar,
 - her sohbet için menü: sabitle, durdur, yeniden başlat, asla açma, klasörü göster,
 - ayarlar: en fazla kaç sohbet, kaç günlük sohbetler, Mac açılınca simgeyi göster,
 - servisi durdur/başlat, kayıtları aç.
@@ -71,6 +73,7 @@ uykuyu kapat, *Start up automatically after a power failure* seçeneğini aç.
 | `rc-keeper pin\|unpin\|exclude\|include <oturum\|klasör>` | seçim listeleri |
 | `rc-keeper config [ayar [değer]]` | ayarları göster ya da değiştir: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <oturum>` | araçtaki oturumun terminaline bağlan (Ctrl-b d ile ayrıl) |
+| `rc-keeper answer <oturum> trust\|exit` | klasör güveni sorusunu senin seçiminle cevapla |
 | `rc-keeper logs [-f]` | kayıtlar |
 
 `<oturum>` tam oturum kimliği ya da en az birkaç karakterlik önekidir (`status` ilk 8 karakteri gösterir).

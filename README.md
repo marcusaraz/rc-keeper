@@ -43,7 +43,10 @@ Pinned sessions are always included, excluded ones never. All of this is configu
 sessions are waiting for your answer. Click the icon to see:
 
 - the conversations you can reach over Remote Control, and whether rc-keeper or Desktop keeps each one open,
-- an **Answer…** button for sessions waiting at a startup question. It opens Terminal and you answer,
+- **Trust folder** / **Don't trust** buttons when a session waits at the folder-trust question, with the
+  folder shown. Your click is the answer: rc-keeper checks that exactly this question is on screen and
+  that your choice is selected before it presses Enter. Other questions get an **Answer…** button that
+  opens Terminal, where you answer,
 - a menu per session: pin, stop, restart, never open, show folder,
 - settings: how many sessions, how many days back, show the icon at login,
 - stop or start the service, open the log.
@@ -87,6 +90,7 @@ failure*.
 | `rc-keeper pin\|unpin\|exclude\|include <session\|folder>` | selection lists |
 | `rc-keeper config [key [value]]` | show or change settings: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <session>` | attach to a session's terminal to answer a question (detach with Ctrl-b d) |
+| `rc-keeper answer <session> trust\|exit` | answer the folder-trust question with your choice |
 | `rc-keeper logs [-f]` | log |
 
 `<session>` is a session ID or a prefix of it (`status` shows the first 8 characters).

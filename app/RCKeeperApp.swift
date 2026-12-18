@@ -17,6 +17,7 @@ struct SessionRow: Decodable, Identifiable, Hashable {
     let pinned: Bool
     let state: String
     let note: String?
+    let question: String?
     var id: String { sid }
     var short: String { String(sid.prefix(8)) }
     var name: String { (title?.isEmpty == false ? title : nil) ?? project ?? short }
@@ -151,6 +152,22 @@ final class Model: ObservableObject {
         }
     }
 
+    @Published var answering: Set<String> = []
+    @Published var answerError: [String: String] = [:]
+
+    /// Sends the user's own answer to the folder-trust question.
+    func answer(_ sid: String, _ choice: String) async {
+        answering.insert(sid)
+        answerError[sid] = nil
+        let (code, _, err) = await CLI.run(["answer", sid, choice])
+        if code != 0 {
+            answerError[sid] = err.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await refresh()
+        answering.remove(sid)
+    }
+
     func act(_ args: [String]) {
         busy = true
         Task {
@@ -217,21 +234,27 @@ struct RCKeeperApp: App {
         MenuBarExtra {
             PanelView().environmentObject(model)
         } label: {
-            MenuLabel().environmentObject(model)
+            // Read the model here, in the App's body: a MenuBarExtra label does not
+            // reliably redraw when only a child view observes the model.
+            MenuLabel(failed: model.status == nil && model.error != nil,
+                      waiting: model.waitingCount,
+                      stopped: model.status != nil && !model.serviceRunning)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
 struct MenuLabel: View {
-    @EnvironmentObject var model: Model
+    let failed: Bool
+    let waiting: Int
+    let stopped: Bool
     var body: some View {
-        if model.status == nil && model.error != nil {
+        if failed {
             Image(systemName: "exclamationmark.triangle")
-        } else if model.waitingCount > 0 {
+        } else if waiting > 0 {
             Image(systemName: "antenna.radiowaves.left.and.right")
-            Text("\(model.waitingCount)!")
-        } else if !model.serviceRunning && model.status != nil {
+            Text("\(waiting)!")
+        } else if stopped {
             Image(systemName: "antenna.radiowaves.left.and.right.slash")
         } else {
             Image(systemName: "antenna.radiowaves.left.and.right")
@@ -338,19 +361,47 @@ struct PanelView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label(Group.waiting.title, systemImage: "exclamationmark.bubble")
                     .font(.subheadline.bold()).foregroundStyle(.orange)
-                Text("Claude asks a question while starting (e.g. folder trust). RC Keeper never answers these itself. \"Answer…\" opens Terminal; you make the choice.")
+                Text("Claude asks a question while starting. RC Keeper never answers these itself: you make the choice.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(rows) { r in
-                    HStack {
-                        rowText(r)
-                        Spacer()
-                        Button("Answer…") { CLI.openInTerminal(r.sid) }
+                    if r.question == "trust" {
+                        trustRow(r)
+                    } else {
+                        HStack {
+                            rowText(r)
+                            Spacer()
+                            Button("Answer…") { CLI.openInTerminal(r.sid) }
+                        }
                     }
                 }
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.08)))
         }
+    }
+
+    // The folder-trust question, answered with buttons. The core checks that exactly
+    // this question is on screen and that the chosen option is selected before Enter.
+    func trustRow(_ r: SessionRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            rowText(r)
+            Text("Do you trust this folder? Claude Code will be able to read, edit and run files in it.")
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            Text(r.cwd ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
+                .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+            if let err = model.answerError[r.sid] {
+                Text(err).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Trust folder") { Task { await model.answer(r.sid, "trust") } }
+                    .buttonStyle(.borderedProminent)
+                Button("Don't trust") { Task { await model.answer(r.sid, "exit") } }
+                Spacer()
+                Button("Terminal…") { CLI.openInTerminal(r.sid) }.buttonStyle(.link).font(.caption)
+            }
+            .disabled(model.answering.contains(r.sid))
+        }
+        .padding(.vertical, 2)
     }
 
     func section(_ g: Group, rows: [SessionRow], empty: String) -> some View {

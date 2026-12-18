@@ -707,6 +707,8 @@ def decide(cfg, st, facts, t, ready):
                 # A question is on screen: the tool neither answers nor kills it; the user attaches and answers.
                 row["state"] = "needs input"
                 row["note"] = "to answer: rc-keeper attach %s" % short(sid)
+                # The menu bar app offers buttons for the folder-trust question.
+                row["question"] = "trust" if trust_choice(screen) else "other"
             elif age > float(cfg["start_timeout_seconds"]):
                 actions.append(("kill", sid, "failed to start"))
                 fail(m, t, classify_screen(screen))
@@ -756,6 +758,36 @@ def fail(m, t, reason):
 def waiting_for_input(text):
     low = text.lower()
     return "enter to confirm" in low or "esc to cancel" in low or "do you trust" in low
+
+
+def trust_choice(text):
+    """On the folder-trust question, which option is selected: "yes", "no";
+    None when the screen is not exactly that question."""
+    lines = [l.strip() for l in text.splitlines()]
+    yes = [l for l in lines if l.endswith("Yes, I trust this folder")]
+    no = [l for l in lines if l.endswith("No, exit")]
+    if len(yes) != 1 or len(no) != 1:
+        return None
+    if yes[0].startswith("\u276f"):
+        return "yes"
+    if no[0].startswith("\u276f"):
+        return "no"
+    return None
+
+
+def answer_trust(cfg, name, want):
+    """Moves the selection to the option the user chose, checks it on screen, then
+    presses Enter. Presses nothing if the screen is not the folder-trust question."""
+    for _ in range(4):
+        cur = trust_choice(tmux_capture(cfg, name))
+        if cur is None:
+            return False, "the folder-trust question is not on screen"
+        if cur == want:
+            run(tmux_cmd(cfg, "send-keys", "-t", "=" + name + ":", "Enter"))
+            return True, ""
+        run(tmux_cmd(cfg, "send-keys", "-t", "=" + name + ":", "Down" if want == "yes" else "Up"))
+        time.sleep(0.6)
+    return False, "could not select the option"
 
 
 def classify_screen(text):
@@ -1152,6 +1184,22 @@ def cmd_attach(args):
     os.execv(cfg["tmux_path"], tmux_cmd(cfg, "attach-session", "-t", "=" + name))
 
 
+def cmd_answer(args):
+    """Answers the folder-trust question with the user's own choice (menu bar buttons)."""
+    sid = find_session(args.session)
+    cfg = load_config()
+    st = load_state()
+    name = (st["managed"].get(sid) or {}).get("tmux") or TMUX_PREFIX + short(sid)
+    if name not in tmux_sessions(cfg):
+        raise SystemExit("rc-keeper is not running this session: %s" % short(sid))
+    ok, err = answer_trust(cfg, name, "yes" if args.choice == "trust" else "no")
+    if not ok:
+        raise SystemExit("Nothing sent: %s. Use: rc-keeper attach %s" % (err, short(sid)))
+    log.info("%s: folder-trust question answered by the user: %s.", short(sid),
+             "trust" if args.choice == "trust" else "don't trust")
+    print("Answered: %s" % args.choice)
+
+
 def cmd_logs(args):
     if not LOG_PATH.exists():
         print("No log yet: %s" % LOG_PATH)
@@ -1192,6 +1240,11 @@ def main():
     s = sub.add_parser("attach", help="attach to a session's terminal (to answer startup questions)")
     s.add_argument("session")
     s.set_defaults(func=cmd_attach)
+
+    s = sub.add_parser("answer", help="answer the folder-trust question (trust or exit)")
+    s.add_argument("session")
+    s.add_argument("choice", choices=["trust", "exit"])
+    s.set_defaults(func=cmd_answer)
 
     s = sub.add_parser("config", help="show or change settings (e.g. config max_sessions 12)")
     s.add_argument("key", nargs="?")
