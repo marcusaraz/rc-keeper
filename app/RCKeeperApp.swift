@@ -31,6 +31,7 @@ struct Status: Decodable {
     let version: String?
     let max_sessions: Int
     let max_age_days: Int?
+    let keep_all: Bool?
     let live: Int?
     let others_live: Int?
     let sessions: [SessionRow]
@@ -337,7 +338,8 @@ struct PanelView: View {
 
     func summary(_ s: Status) -> String {
         let kept = s.live ?? 0, desk = s.others_live ?? 0
-        var t = "Reachable: \(kept + desk) · \(kept)/\(s.max_sessions) by RC Keeper, \(desk) by Desktop"
+        let cap = s.keep_all == true ? "all" : String(s.max_sessions)
+        var t = "Reachable: \(kept + desk) · \(kept)/\(cap) by RC Keeper, \(desk) by Desktop"
         if !s.ready, let r = s.reason, !r.isEmpty { t += "\nSystem not ready: \(r)" }
         return t
     }
@@ -520,12 +522,16 @@ struct PanelView: View {
     func settings(_ s: Status) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
+            Toggle("Keep all recent sessions open", isOn: Binding(
+                get: { s.keep_all == true },
+                set: { model.act(["config", "keep_all", $0 ? "true" : "false"]) }))
             Stepper(value: Binding(get: { s.max_sessions },
                                    set: { model.act(["config", "max_sessions", String($0)]) }),
                     in: 1...50) {
                 Text("Keep at most \(s.max_sessions) sessions open")
             }
-            Text("Each session uses about 350 MB of memory.").font(.caption).foregroundStyle(.secondary)
+            .disabled(s.keep_all == true)
+            Text("Each session uses about 100–150 MB of memory.").font(.caption).foregroundStyle(.secondary)
             if let d = s.max_age_days {
                 Stepper(value: Binding(get: { d },
                                        set: { model.act(["config", "max_age_days", String($0)]) }),

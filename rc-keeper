@@ -53,6 +53,7 @@ DEFAULT_CONFIG = {
     "max_sessions": 8,
     # Sessions whose last message is older than this are not opened (pinned ones are).
     "max_age_days": 7,
+    "keep_all": False,
     # Scan interval (seconds).
     "interval_seconds": 60,
     # When Desktop or another app quits (or the Mac restarts), reopen the
@@ -656,7 +657,7 @@ def decide(cfg, st, facts, t, ready):
             eligible.append(sid)
 
     eligible.sort(key=lambda s: (not rows[s]["pinned"], -(rows[s]["last_activity"] or 0)))
-    limit = int(cfg["max_sessions"])
+    limit = session_limit(cfg)
     wanted = eligible[:limit]
     for sid in eligible[limit:]:
         rows[sid]["state"], rows[sid]["note"] = "over limit", "at most %d sessions" % limit
@@ -1100,6 +1101,7 @@ def cmd_status(args):
             "last_tick": st.get("last_tick"),
             "version": VERSION,
             "max_sessions": cfg["max_sessions"],
+            "keep_all": bool(cfg.get("keep_all")),
             "max_age_days": cfg["max_age_days"],
             "live": sum(1 for r in rows.values() if r["state"] == "live"),
             "others_live": len(facts["others_live"]),
@@ -1113,15 +1115,25 @@ def cmd_status(args):
     live = sum(1 for r in rows.values() if r["state"] == "live")
     print("Service: %s · system: %s · last scan: %s" % (svc, "ready" if ready else "not ready (%s)" % why,
                                                        fmt_time(st.get("last_tick"))))
-    print("Live in rc-keeper: %d/%d · live in apps: %d" % (live, cfg["max_sessions"], len(facts["others_live"])))
+    print("Live in rc-keeper: %d/%s · live in apps: %d"
+          % (live, "all" if cfg.get("keep_all") else cfg["max_sessions"], len(facts["others_live"])))
     print()
     print_rows(rows, facts, st)
+
+
+# keep_all opens every session from the last max_age_days, but never more than this.
+KEEP_ALL_CAP = 50
+
+
+def session_limit(cfg):
+    return KEEP_ALL_CAP if cfg.get("keep_all") else int(cfg["max_sessions"])
 
 
 # Settings the menu bar app and the user may change: name -> (type, min, max)
 SETTABLE = {
     "max_sessions": (int, 1, 50),
     "max_age_days": (int, 0, 365),
+    "keep_all": (bool, None, None),
     "interval_seconds": (int, 15, 3600),
     "restore_closed_app_sessions": (bool, None, None),
     "chrome": ("bool?", None, None),

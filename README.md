@@ -48,7 +48,8 @@ sessions are waiting for your answer. Click the icon to see:
   that your choice is selected before it presses Enter. Other questions get an **Answer…** button that
   opens Terminal, where you answer,
 - a menu per session: pin, stop, restart, never open, show folder,
-- settings: how many sessions, how many days back, show the icon at login,
+- settings: how many sessions (or **Keep all recent sessions open**: every session from the chosen
+  number of days, up to 50), how many days back, show the icon at login,
 - stop or start the service, open the log.
 
 The app is a thin shell: it only runs `rc-keeper` commands (`status --json`, `pin`, `config` …).

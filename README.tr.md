@@ -32,7 +32,8 @@ uygulaması ya da başka bir bilgisayardaki Claude) ulaşılabilir tutan küçü
   düğmeleri. Cevap senin tıklamandır: rc-keeper ekranda tam bu sorunun olduğunu ve seçtiğin seçeneğin
   işaretli olduğunu kontrol edip Enter'a basar. Diğer sorular için **Answer…** düğmesi Terminal'i açar,
 - her sohbet için menü: sabitle, durdur, yeniden başlat, asla açma, klasörü göster,
-- ayarlar: en fazla kaç sohbet, kaç günlük sohbetler, Mac açılınca simgeyi göster,
+- ayarlar: en fazla kaç sohbet (ya da **Keep all recent sessions open**: seçilen gün sayısındaki
+  bütün sohbetler, en fazla 50), kaç günlük sohbetler, Mac açılınca simgeyi göster,
 - servisi durdur/başlat, kayıtları aç.
 
 Uygulama ince bir kabuktur: her şeyi `rc-keeper` komutuyla yapar (`status --json`, `pin`, `config` …).
