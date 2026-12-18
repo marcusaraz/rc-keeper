@@ -44,13 +44,39 @@ install -m 755 "$HERE/rc-keeper" "$APP_DIR/rc-keeper"
 ln -sfn "$APP_DIR/rc-keeper" "$BIN_DIR/rc-keeper"
 [[ -f "$APP_DIR/created-dirs" ]] || printf '%s\n' "${CREATED[@]+"${CREATED[@]}"}" > "$APP_DIR/created-dirs"
 
-/usr/bin/python3 - "$PLIST" "$APP_DIR/rc-keeper" "$LOG_DIR" "$LOGIN_PATH" "$CONFIG" "$CLAUDE_BIN" "$TMUX_BIN" "$LABEL" <<'PY'
+# Menu bar app (optional: skipped without a Swift compiler).
+APP_NAME="RC Keeper.app"
+AGENT=""
+if [[ "${RC_KEEPER_NO_APP:-}" != "1" ]] && command -v swiftc >/dev/null 2>&1; then
+  if "$HERE/app/build-app.sh" >/dev/null; then
+    if [[ -w /Applications ]]; then APPS=/Applications; else APPS="$HOME/Applications"; mkdir -p "$APPS"; fi
+    pkill -x "RC Keeper" 2>/dev/null || true
+    rm -rf "$APPS/$APP_NAME"
+    ditto "$HERE/app/build/$APP_NAME" "$APPS/$APP_NAME"
+    echo "$APPS/$APP_NAME" > "$APP_DIR/app-path"
+    AGENT="$APPS/$APP_NAME/Contents/MacOS/rc-keeper-agent"
+    echo "Menu bar app installed: $APPS/$APP_NAME"
+  else
+    echo "Warning: the menu bar app did not build; the service runs anyway." >&2
+  fi
+else
+  echo "Menu bar app skipped (no swiftc, or RC_KEEPER_NO_APP=1)."
+fi
+
+# Which program did the loaded service run? (See app/agent.swift for why it matters.)
+OLD_PROGRAM="$(/usr/bin/python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[1],"rb"))["ProgramArguments"][0])' "$PLIST" 2>/dev/null || true)"
+
+/usr/bin/python3 - "$PLIST" "$APP_DIR/rc-keeper" "$LOG_DIR" "$LOGIN_PATH" "$CONFIG" "$CLAUDE_BIN" "$TMUX_BIN" "$LABEL" "$AGENT" <<'PY'
 import json, os, plistlib, sys
-plist, prog, logdir, path, config, claude, tmux, label = sys.argv[1:9]
+plist, prog, logdir, path, config, claude, tmux, label, agent = sys.argv[1:10]
+# With the menu bar app, launchd runs its signed agent, so macOS can grant RC Keeper
+# access to ~/Documents and external disks. Without it, Python runs the script directly.
+args = [agent] if agent else ["/usr/bin/python3", prog, "run"]
 with open(plist, "wb") as f:
     plistlib.dump({
         "Label": label,
-        "ProgramArguments": ["/usr/bin/python3", prog, "run"],
+        "ProgramArguments": args,
+        "AssociatedBundleIdentifiers": ["local.rc-keeper.menubar"],
         "RunAtLoad": True,
         "KeepAlive": True,
         "ThrottleInterval": 30,
@@ -77,25 +103,14 @@ if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
     sleep 0.5
   done
 fi
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
-
-# Menu bar app (optional: skipped without a Swift compiler).
-APP_NAME="RC Keeper.app"
-if [[ "${RC_KEEPER_NO_APP:-}" != "1" ]] && command -v swiftc >/dev/null 2>&1; then
-  if "$HERE/app/build-app.sh" >/dev/null; then
-    if [[ -w /Applications ]]; then APPS=/Applications; else APPS="$HOME/Applications"; mkdir -p "$APPS"; fi
-    pkill -x "RC Keeper" 2>/dev/null || true
-    rm -rf "$APPS/$APP_NAME"
-    ditto "$HERE/app/build/$APP_NAME" "$APPS/$APP_NAME"
-    echo "$APPS/$APP_NAME" > "$APP_DIR/app-path"
-    open "$APPS/$APP_NAME"
-    echo "Menu bar app installed: $APPS/$APP_NAME"
-  else
-    echo "Warning: the menu bar app did not build; the service runs anyway." >&2
-  fi
-else
-  echo "Menu bar app skipped (no swiftc, or RC_KEEPER_NO_APP=1)."
+# tmux sessions keep the program they were started under. When the program changes,
+# restart rc-keeper's tmux so the sessions come back under the new one.
+NEW_PROGRAM="$(/usr/bin/python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[1],"rb"))["ProgramArguments"][0])' "$PLIST")"
+if [[ -n "$OLD_PROGRAM" && "$OLD_PROGRAM" != "$NEW_PROGRAM" ]]; then
+  "$TMUX_BIN" -L rc-keeper kill-server 2>/dev/null && echo "rc-keeper sessions restarted under the new service program." || true
 fi
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+[[ -n "$AGENT" ]] && open "$APPS/$APP_NAME"
 
 echo "rc-keeper is installed and running."
 echo "  command: $BIN_DIR/rc-keeper  (add ~/.local/bin to your PATH if needed)"
@@ -108,5 +123,11 @@ echo "To have it come back by itself after a restart:"
 echo "  - System Settings > Users & Groups > Automatically log in as (not available with FileVault;"
 echo "    then rc-keeper starts once you log in)."
 echo "  - System Settings > Energy: turn off sleep, turn on 'Start up automatically after a power failure'."
+if [[ -n "$AGENT" ]]; then
+  echo
+  echo "If macOS asks whether RC Keeper may access your Documents folder or a removable volume,"
+  echo "click Allow: sessions in those folders cannot start without it. You can check this later"
+  echo "in System Settings > Privacy & Security > Files and Folders (or Full Disk Access)."
+fi
 echo
 echo "Status: rc-keeper status"

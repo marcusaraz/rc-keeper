@@ -15,6 +15,10 @@ swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos13 \
 swiftc -O -swift-version 5 -parse-as-library -target x86_64-apple-macos13 \
   -o build/RCKeeper-x86_64 RCKeeperApp.swift
 lipo -create -output "$APP/Contents/MacOS/RC Keeper" build/RCKeeper-arm64 build/RCKeeper-x86_64
+# The LaunchAgent's program (see agent.swift).
+swiftc -O -swift-version 5 -target arm64-apple-macos13 -o build/agent-arm64 agent.swift
+swiftc -O -swift-version 5 -target x86_64-apple-macos13 -o build/agent-x86_64 agent.swift
+lipo -create -output "$APP/Contents/MacOS/rc-keeper-agent" build/agent-arm64 build/agent-x86_64
 
 echo "Drawing the icon…"
 swiftc -O -o build/make-icon make-icon.swift
@@ -43,6 +47,11 @@ plistlib.dump({
 }, open(sys.argv[1], "wb"))
 PY
 
-codesign --force --sign - "$APP" >/dev/null 2>&1
-rm -rf build/RCKeeper-* build/make-icon build/icon.iconset
+# Ad-hoc signature by default. macOS ties the folder access you allow to this signature,
+# so with an ad-hoc one you allow it again after each rebuild. A stable identity avoids
+# that: RC_KEEPER_SIGN_IDENTITY="Developer ID Application: …" app/build-app.sh
+SIGN="${RC_KEEPER_SIGN_IDENTITY:--}"
+codesign --force --sign "$SIGN" --identifier local.rc-keeper.agent "$APP/Contents/MacOS/rc-keeper-agent" >/dev/null
+codesign --force --sign "$SIGN" "$APP" >/dev/null
+rm -rf build/RCKeeper-* build/agent-* build/make-icon build/icon.iconset
 echo "Done: app/$APP"

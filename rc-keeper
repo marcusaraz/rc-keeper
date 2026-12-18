@@ -85,6 +85,12 @@ DEFAULT_CONFIG = {
 
 ALLOWED_PERMISSION_MODES = {"default", "manual", "acceptEdits", "plan", "auto", "dontAsk"}
 
+# How long a session that closed while its app still runs is held before it counts as
+# closed by the user (seconds), and how many sessions of one app closing in the same scan
+# count as the app restarting them.
+CLOSE_GRACE = 90
+MASS_CLOSE = 3
+
 # Environment variables passed to sessions. Nothing else is carried over (e.g.
 # ANTHROPIC_*, CLAUDE_CODE_* leaking in from Claude Desktop).
 ENV_ALLOW = ("HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
@@ -561,16 +567,42 @@ def decide(cfg, st, facts, t, ready):
         k = known.setdefault(sid, {})
         k.update(cwd=e["cwd"], name=e["name"], last_live=t, host=e["host"],
                  entrypoint=e["entrypoint"], live=True, dismissed=False)
+    # A session that closes while its app still runs may have been closed by the user,
+    # or the app may be quitting: Desktop closes its sessions a few seconds before its
+    # main process exits (e.g. when it installs an update). So don't decide at once:
+    # hold the session for CLOSE_GRACE seconds and look at the app again.
+    gone = {}
     for sid, k in known.items():
         if sid in others or not k.get("live"):
             continue
         k["live"] = False
         host = k.get("host")
         if host and proc_alive(ps, host[0], host[1]):
-            k["dismissed"] = True
-            log.info("%s was closed in its app (app still running); not reopening.", short(sid))
+            k["dismissed"], k["closing_since"] = True, t
+            gone.setdefault(tuple(host), []).append(sid)
         else:
             log.info("%s closed because its app quit or the Mac restarted; reopening.", short(sid))
+    # Several sessions of one app closing in the same scan: the app is restarting them.
+    for host, sids in gone.items():
+        if len(sids) >= MASS_CLOSE:
+            log.info("%d sessions of one app closed at once; treating it as an app restart, reopening.",
+                     len(sids))
+            for sid in sids:
+                known[sid].pop("closing_since", None)
+                known[sid]["dismissed"] = False
+    for sid, k in known.items():
+        since = k.get("closing_since")
+        if since is None or k.get("live"):
+            k.pop("closing_since", None)
+            continue
+        host = k.get("host")
+        if not (host and proc_alive(ps, host[0], host[1])):
+            k.pop("closing_since")
+            k["dismissed"] = False
+            log.info("%s closed because its app quit; reopening.", short(sid))
+        elif t - since >= CLOSE_GRACE:
+            k.pop("closing_since")
+            log.info("%s was closed in its app (app still running); not reopening.", short(sid))
 
     # 2) Candidates
     pinned, pinned_dirs = resolve_ids(cfg.get("pinned") or [], idx, known)
