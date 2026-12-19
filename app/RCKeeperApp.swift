@@ -153,20 +153,25 @@ final class Model: ObservableObject {
         }
     }
 
-    @Published var answering: Set<String> = []
+    @Published var answering: [String: String] = [:]   // sid -> choice being sent
     @Published var answerError: [String: String] = [:]
 
     /// Sends the user's own answer to the folder-trust question.
     func answer(_ sid: String, _ choice: String) async {
-        answering.insert(sid)
+        answering[sid] = choice
         answerError[sid] = nil
         let (code, _, err) = await CLI.run(["answer", sid, choice])
         if code != 0 {
             answerError[sid] = err.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        try? await Task.sleep(nanoseconds: 2_000_000_000)
-        await refresh()
-        answering.remove(sid)
+        // Keep the spinner until the question is gone from the list (at most ~15 s),
+        // so the buttons do not flash back while Claude starts.
+        for _ in 0..<10 {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await refresh()
+            if code != 0 || !rows(.waiting).contains(where: { $0.sid == sid }) { break }
+        }
+        answering[sid] = nil
     }
 
     func act(_ args: [String]) {
@@ -394,14 +399,22 @@ struct PanelView: View {
             if let err = model.answerError[r.sid] {
                 Text(err).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
-                Button("Trust folder") { Task { await model.answer(r.sid, "trust") } }
-                    .buttonStyle(.borderedProminent)
-                Button("Don't trust") { Task { await model.answer(r.sid, "exit") } }
-                Spacer()
-                Button("Terminal…") { CLI.openInTerminal(r.sid) }.buttonStyle(.link).font(.caption)
+            if let choice = model.answering[r.sid] {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(choice == "trust" ? "Trusting folder, Claude is starting…" : "Closing this session…")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(height: 22)
+            } else {
+                HStack {
+                    Button("Trust folder") { Task { await model.answer(r.sid, "trust") } }
+                        .buttonStyle(.borderedProminent)
+                    Button("Don't trust") { Task { await model.answer(r.sid, "exit") } }
+                    Spacer()
+                    Button("Terminal…") { CLI.openInTerminal(r.sid) }.buttonStyle(.link).font(.caption)
+                }
             }
-            .disabled(model.answering.contains(r.sid))
         }
         .padding(.vertical, 2)
     }
