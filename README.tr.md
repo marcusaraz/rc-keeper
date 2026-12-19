@@ -54,10 +54,65 @@ Arayüz, komut çıktıları ve kayıtlar İngilizcedir.
 
 ## Kurulum ve kaldırma
 
+### Kurulum
+
 ```bash
-./install.sh     # betiği ~/Library/Application Support/rc-keeper'a kopyalar, servisi başlatır
-./uninstall.sh   # servisi, menü uygulamasını, araçtaki oturumları, ayarı, durumu ve kayıtları siler
+brew install tmux                     # yüklü değilse
+git clone https://github.com/marcusaraz/rc-keeper.git
+cd rc-keeper
+./install.sh
 ```
+
+`install.sh` şunları yapar:
+
+1. Menü çubuğu uygulamasını derler, imzalar ve `/Applications/RC Keeper.app` olarak kopyalar
+   (`/Applications` yazılabilir değilse `~/Applications`).
+2. Çekirdeği `~/Library/Application Support/rc-keeper/` klasörüne kopyalar, `rc-keeper` komutunu
+   `~/.local/bin` içine bağlar.
+3. Arka plan servisini kurar (`~/Library/LaunchAgents/local.rc-keeper.plist`); servis her oturum
+   açılışında başlar.
+4. Uygulamayı açar. Uygulama ilk açılışta kendini açılış öğesi yapar; simgesi menü çubuğunda
+   görünür.
+
+macOS, RC Keeper'ın Belgeler klasörüne ya da harici diske erişmesine izin verip vermeyeceğini
+sorduğunda izin ver (bkz. [Klasör erişimi](#klasör-erişimi)).
+
+Menü uygulaması olmadan kurmak için: `RC_KEEPER_NO_APP=1 ./install.sh`. Sadece uygulamayı
+derlemek için: `app/build-app.sh`.
+
+### Güncelleme
+
+```bash
+cd rc-keeper
+git pull
+./install.sh
+```
+
+`install.sh`'ı yeniden çalıştırmak ayarları, durumu ve kayıtları korur.
+
+### Kaldırma
+
+```bash
+cd rc-keeper
+./uninstall.sh
+```
+
+`uninstall.sh` uygulamayı kapatır, servisi durdurur ve rc-keeper'ın açtığı Claude oturumlarını
+kapatır (yalnızca kendi tmux soketindekileri). Sonra uygulamayı, açılış öğesini, servisi,
+`rc-keeper` komutunu, ayarları, durumu ve kayıtları siler. Sohbet kayıtlarına
+(`~/.claude/projects/*.jsonl`) dokunmaz.
+
+Geride iki şey kalır:
+
+- RC Keeper'a verdiğin klasör erişim izni. İstersen *System Settings > Privacy & Security*
+  bölümünden kaldır.
+- İndirdiğin `rc-keeper` klasörü. Elle sil.
+
+Uygulamayı Çöp Kutusu'na sürükleyerek kaldırma: servis uygulamanın içindeki bir programla
+çalıştığı için durmadan yeniden başlayıp hata verir, ayarlar da geride kalır. `./uninstall.sh`
+kullan.
+
+### Yeniden başlatmadan sonra kendiliğinden açılma
 
 Açılışta çalışması için: System Settings > Users & Groups > *Automatically log in as*
 (FileVault açıksa yoktur; yeniden başlatmadan sonra bir kez şifre gerekir). Energy ayarlarında

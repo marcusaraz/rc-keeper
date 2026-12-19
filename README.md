@@ -64,16 +64,65 @@ Quitting the app does not stop the service.
 
 ## Install and uninstall
 
+### Install
+
 ```bash
+brew install tmux                     # if you do not have it yet
 git clone https://github.com/marcusaraz/rc-keeper.git
 cd rc-keeper
-./install.sh     # copies the tool to ~/Library/Application Support/rc-keeper, starts the service,
-                 # builds the menu bar app into /Applications and opens it
-./uninstall.sh   # removes the service, the app, rc-keeper's tmux sessions, config, state and logs
+./install.sh
 ```
 
-`install.sh` is safe to run again; use it to update. To skip the menu bar app:
-`RC_KEEPER_NO_APP=1 ./install.sh`. To build only the app: `app/build-app.sh`.
+`install.sh`:
+
+1. Builds the menu bar app, signs it and copies it to `/Applications/RC Keeper.app`
+   (`~/Applications` if `/Applications` is not writable).
+2. Copies the core to `~/Library/Application Support/rc-keeper/` and links the `rc-keeper`
+   command into `~/.local/bin`.
+3. Installs the background service (`~/Library/LaunchAgents/local.rc-keeper.plist`), which starts
+   at every login.
+4. Opens the app. On first launch it adds itself as a login item, and its icon appears in the
+   menu bar.
+
+When macOS asks whether RC Keeper may access your Documents folder or an external volume, allow it
+(see [Folder access](#folder-access)).
+
+To skip the menu bar app: `RC_KEEPER_NO_APP=1 ./install.sh`. To build only the app:
+`app/build-app.sh`.
+
+### Update
+
+```bash
+cd rc-keeper
+git pull
+./install.sh
+```
+
+Running `install.sh` again keeps your settings, state and log.
+
+### Uninstall
+
+```bash
+cd rc-keeper
+./uninstall.sh
+```
+
+`uninstall.sh` quits the app, stops the service and closes the Claude sessions rc-keeper opened
+(its own tmux socket only). It then removes the app, the login item, the service, the `rc-keeper`
+command, config, state and log. Your session transcripts (`~/.claude/projects/*.jsonl`) are never
+touched.
+
+Two things stay:
+
+- The folder access you gave RC Keeper. Remove it in *System Settings > Privacy & Security* if you
+  want.
+- The cloned `rc-keeper` folder itself. Delete it by hand.
+
+Do not uninstall by dragging the app to the Trash: the service runs through a program inside the
+app, so it would keep restarting and failing, and the config would stay behind. Use
+`./uninstall.sh`.
+
+### Start automatically after a restart
 
 For the Mac to come back on its own after a restart: turn on *System Settings > Users & Groups >
 Automatically log in as*. This is not available while FileVault is on; then rc-keeper starts once
