@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 VERSION = "0.1.0"
-INFO_VERSION = 2  # format of the .jsonl summary cache
+INFO_VERSION = 3  # format of the .jsonl summary cache
 
 HOME = Path.home()
 CLAUDE_DIR = HOME / ".claude"
@@ -57,6 +57,10 @@ DEFAULT_CONFIG = {
     # Sessions whose last message is older than this are not opened (pinned ones are).
     "max_age_days": 7,
     "keep_all": False,
+    # Not conversations, so not opened (pinned ones are): finished runs of scheduled tasks
+    # in which the user never wrote, and sessions a program started (claude -p, the SDK,
+    # a bot) unless the user has since opened them in an app.
+    "open_automated": False,
     # Scan interval (seconds).
     "interval_seconds": 60,
     # When Desktop or another app quits (or the Mac restarts), reopen the
@@ -432,11 +436,57 @@ def _apply_line(info, line, prefer_existing):
         # --resume writes a "<synthetic>" reply without calling the model; not counted as activity.
         if msg.get("model") == "<synthetic>":
             return
+        if _is_human(rec):
+            info["human"] = True
         if rec.get("type") in ("user", "assistant") and not rec.get("isSidechain"):
             ts = _parse_ts(rec.get("timestamp") or "")
             if ts and (not prefer_existing or info.get("last_activity") is None):
                 info["last_activity"] = ts
                 info["cwd"] = rec.get("cwd") or info.get("cwd")
+
+
+def _is_human(rec):
+    """A message the user typed. A program's prompts carry no such mark."""
+    origin = rec.get("origin")
+    return rec.get("type") == "user" and isinstance(origin, dict) and origin.get("kind") == "human"
+
+
+def _automated_start(f):
+    """("scheduled", "program" or None for how it started, the user wrote in it later)"""
+    f.seek(0)
+    first, automated = True, None
+    for line in f:
+        if b'"type":"user"' not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if rec.get("type") != "user" or rec.get("isSidechain") or rec.get("isMeta"):
+            continue
+        if first:
+            first = False
+            origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else {}
+            if origin.get("subkind") == "scheduled-trigger":
+                automated = "scheduled"
+            elif str(rec.get("entrypoint") or "").startswith("sdk"):
+                automated = "program"
+            else:
+                return None, False  # the usual case: no need to read a long log
+        if _is_human(rec):
+            return automated, True
+    return automated, False
+
+
+def is_automated(info, known):
+    """See open_automated in DEFAULT_CONFIG."""
+    kind = (info or {}).get("automated")
+    if kind == "scheduled":
+        return not info.get("human")
+    if kind == "program":
+        app = known.get("entrypoint")
+        return not app or app.startswith("sdk")
+    return False
 
 
 def _reverse_lines(f, end, chunk=1 << 20):
@@ -514,6 +564,7 @@ def session_info(sid, path, cache):
                         break
                 info["consumed"] = end_cut
                 info["cwd0"] = _first_cwd(f)
+                info["automated"], info["human"] = _automated_start(f)
     except OSError:
         return None
     if not info.get("last_activity"):
@@ -688,6 +739,10 @@ def decide(cfg, st, facts, t, ready):
         elif sid in others:
             row["state"] = "open in app"
             row["note"] = (others[sid][0].get("entrypoint") or "").replace("claude-desktop", "Desktop")
+        elif not is_pinned and not cfg.get("open_automated") and is_automated(info, k):
+            row["state"] = "automated"
+            row["note"] = "started by a %s; pin to keep open" % (
+                "program" if info["automated"] == "program" else "scheduled task")
         elif not is_pinned and max_age and row["last_activity"] and t - row["last_activity"] > max_age:
             row["state"] = "old"
         elif not cwd or not os.path.isdir(cwd):
@@ -1171,7 +1226,7 @@ def cmd_scan(args):
 
 def print_rows(rows, facts, st):
     order = ["needs input", "no access", "live", "starting", "failed", "waiting", "", "over limit", "open in app",
-             "no folder", "old", "stopped", "excluded", "no log"]
+             "no folder", "automated", "old", "stopped", "excluded", "no log"]
     items = sorted(rows.values(), key=lambda r: (order.index(r["state"]) if r["state"] in order else 99,
                                                   -(r["last_activity"] or 0)))
     if not items:
@@ -1232,6 +1287,7 @@ SETTABLE = {
     "max_sessions": (int, 1, 50),
     "max_age_days": (int, 0, 365),
     "keep_all": (bool, None, None),
+    "open_automated": (bool, None, None),
     "interval_seconds": (int, 15, 3600),
     "restore_closed_app_sessions": (bool, None, None),
     "chrome": ("bool?", None, None),

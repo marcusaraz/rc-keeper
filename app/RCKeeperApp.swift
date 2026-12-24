@@ -550,6 +550,7 @@ struct PanelView: View {
             case "no access": return ("lock.fill", .red)
             case "waiting": return ("hourglass", .orange)
             case "open in app": return ("macwindow", .green)
+            case "automated": return ("gearshape", .secondary)
             case "stopped": return ("pause.circle", .secondary)
             case "excluded": return ("nosign", .secondary)
             default: return ("circle.dotted", .secondary)

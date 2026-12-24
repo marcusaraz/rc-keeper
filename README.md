@@ -52,6 +52,11 @@ sessions are waiting for your answer. Click the icon to see:
   number of days, up to 50), how many days back, show the icon at login,
 - stop or start the service, open the log.
 
+Automated sessions are not opened: finished runs of scheduled tasks you never wrote in, and sessions
+started by a program (`claude -p`, the SDK, a bot) that you have not opened in an app. Pin one to
+keep it open, or open them all:
+`rc-keeper config open_automated true`.
+
 The app is a thin shell: it only runs `rc-keeper` commands (`status --json`, `pin`, `config` …).
 Quitting the app does not stop the service.
 
@@ -159,7 +164,7 @@ never does it on its own.
 | `rc-keeper start\|stop\|restart <session>` | one session |
 | `rc-keeper restart --sessions` | closes and reopens all its sessions, keeps the service running; fixes lost folder access |
 | `rc-keeper pin\|unpin\|exclude\|include <session\|folder>` | selection lists |
-| `rc-keeper config [key [value]]` | show or change settings: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
+| `rc-keeper config [key [value]]` | show or change settings: `max_sessions`, `keep_all`, `open_automated`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <session>` | attach to a session's terminal to answer a question (detach with Ctrl-b d) |
 | `rc-keeper answer <session> trust\|exit` | answer the folder-trust question with your choice |
 | `rc-keeper logs [-f]` | log |

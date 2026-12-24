@@ -36,6 +36,11 @@ uygulaması ya da başka bir bilgisayardaki Claude) ulaşılabilir tutan küçü
   bütün sohbetler, en fazla 50), kaç günlük sohbetler, Mac açılınca simgeyi göster,
 - servisi durdur/başlat, kayıtları aç.
 
+Otomatik oturumlar açılmaz: içine hiç yazmadığın zamanlanmış görev oturumları ve bir programın
+(`claude -p`, SDK, bot) başlatıp senin bir uygulamada açmadığın oturumlar. Birini açık tutmak için
+sabitle; hepsini açmak için:
+`rc-keeper config open_automated true`.
+
 Uygulama ince bir kabuktur: her şeyi `rc-keeper` komutuyla yapar (`status --json`, `pin`, `config` …).
 Uygulamayı kapatmak servisi durdurmaz. `install.sh`, Swift derleyicisi (Xcode ya da Command Line
 Tools) varsa uygulamayı derleyip `/Applications`'a kurar ve açar. Yalnızca derlemek için:
@@ -148,7 +153,7 @@ açar; o yüzden kendiliğinden yapmaz.
 | `rc-keeper start\|stop\|restart <oturum>` | tek oturum |
 | `rc-keeper restart --sessions` | araçtaki bütün oturumları kapatıp yeniden açar, servis çalışmaya devam eder; kaybolan klasör erişimini düzeltir |
 | `rc-keeper pin\|unpin\|exclude\|include <oturum\|klasör>` | seçim listeleri |
-| `rc-keeper config [ayar [değer]]` | ayarları göster ya da değiştir: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
+| `rc-keeper config [ayar [değer]]` | ayarları göster ya da değiştir: `max_sessions`, `keep_all`, `open_automated`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <oturum>` | araçtaki oturumun terminaline bağlan (Ctrl-b d ile ayrıl) |
 | `rc-keeper answer <oturum> trust\|exit` | klasör güveni sorusunu senin seçiminle cevapla |
 | `rc-keeper logs [-f]` | kayıtlar |
