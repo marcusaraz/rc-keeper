@@ -143,6 +143,12 @@ echo "Developer ID Application: Your Name (TEAMID)" > ~/.config/rc-keeper/sign-i
 ./install.sh
 ```
 
+Running sessions can lose this access even while the permission is still on. rc-keeper checks for
+that at every scan. When it happens, it stops trying to open sessions there, marks them `no access`
+and shows **No access to …** in the panel with a **Restart sessions** button
+(`rc-keeper restart --sessions`). That closes and reopens all sessions rc-keeper keeps open, so it
+never does it on its own.
+
 ## Commands
 
 | Command | What it does |
@@ -151,6 +157,7 @@ echo "Developer ID Application: Your Name (TEAMID)" > ~/.config/rc-keeper/sign-i
 | `rc-keeper scan --dry-run` | shows what it would open or close, without doing it |
 | `rc-keeper start` / `stop` / `restart` | the service (with its sessions) |
 | `rc-keeper start\|stop\|restart <session>` | one session |
+| `rc-keeper restart --sessions` | closes and reopens all its sessions, keeps the service running; fixes lost folder access |
 | `rc-keeper pin\|unpin\|exclude\|include <session\|folder>` | selection lists |
 | `rc-keeper config [key [value]]` | show or change settings: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <session>` | attach to a session's terminal to answer a question (detach with Ctrl-b d) |

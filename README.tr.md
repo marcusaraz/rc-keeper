@@ -132,6 +132,12 @@ echo "Developer ID Application: Adın (TAKIMID)" > ~/.config/rc-keeper/sign-iden
 ./install.sh
 ```
 
+Açık oturumlar, izin duruyorken de bu erişimi kaybedebilir. rc-keeper bunu her taramada kontrol
+eder. Olursa oradaki oturumları açmayı denemeyi bırakır, onları `no access` olarak işaretler ve
+panelde **No access to …** uyarısıyla **Restart sessions** düğmesini gösterir
+(`rc-keeper restart --sessions`). Bu, rc-keeper'ın açık tuttuğu bütün oturumları kapatıp yeniden
+açar; o yüzden kendiliğinden yapmaz.
+
 ## Komutlar
 
 | Komut | İş |
@@ -140,6 +146,7 @@ echo "Developer ID Application: Adın (TAKIMID)" > ~/.config/rc-keeper/sign-iden
 | `rc-keeper scan --dry-run` | hiçbir şey başlatmadan neyi açıp kapatacağını gösterir |
 | `rc-keeper start` / `stop` / `restart` | servis (araçtaki oturumlarla birlikte) |
 | `rc-keeper start\|stop\|restart <oturum>` | tek oturum |
+| `rc-keeper restart --sessions` | araçtaki bütün oturumları kapatıp yeniden açar, servis çalışmaya devam eder; kaybolan klasör erişimini düzeltir |
 | `rc-keeper pin\|unpin\|exclude\|include <oturum\|klasör>` | seçim listeleri |
 | `rc-keeper config [ayar [değer]]` | ayarları göster ya da değiştir: `max_sessions`, `max_age_days`, `interval_seconds`, `restore_closed_app_sessions`, `chrome`, `permission_mode` |
 | `rc-keeper attach <oturum>` | araçtaki oturumun terminaline bağlan (Ctrl-b d ile ayrıl) |

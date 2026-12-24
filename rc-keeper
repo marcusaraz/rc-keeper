@@ -22,6 +22,7 @@ import logging
 import logging.handlers
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -41,6 +42,8 @@ STATE_DIR = HOME / ".local" / "state" / "rc-keeper"
 STATE_PATH = STATE_DIR / "state.json"
 LOCK_PATH = STATE_DIR / "lock"
 TMUX_CONF = STATE_DIR / "tmux.conf"
+PROBE_PATH = STATE_DIR / "access-probe.sh"
+WAKE_PATH = STATE_DIR / "wake"  # its presence makes the service scan at once
 LOG_DIR = HOME / "Library" / "Logs" / "rc-keeper"
 LOG_PATH = LOG_DIR / "rc-keeper.log"
 LABEL = "local.rc-keeper"
@@ -328,6 +331,42 @@ def tmux_capture(cfg, name):
 
 def tmux_kill(cfg, name):
     run(tmux_cmd(cfg, "kill-session", "-t", "=" + name))
+
+
+# ---------------------------------------------------------------- folder access
+
+def probe_access(cfg, dirs):
+    """Which of these folders macOS refuses to the tmux server ("Operation not permitted").
+    The server can lose access while the permission is still on, and every session started
+    from it then exits at once. Only a process under that server sees it, so ask there.
+    Returns None when the check itself did not work."""
+    dirs = sorted(dirs)
+    if not dirs:
+        return set()
+    # A script file, not an inline command: tmux would expand "#" in the paths.
+    lines = ["export LC_ALL=C"]
+    for i, d in enumerate(dirs):
+        lines.append('e=$(/bin/ls -f %s 2>&1 >/dev/null) || case "$e" in '
+                     '*"Operation not permitted"*) echo "denied %d";; esac' % (shlex.quote(d), i))
+    lines.append("echo done")
+    PROBE_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    r = run(tmux_cmd(cfg, "run-shell", "/bin/sh " + shlex.quote(str(PROBE_PATH))), timeout=10)
+    out = r.stdout.split("\n")
+    if r.returncode != 0 or "done" not in out:
+        return None
+    return {dirs[int(l.split()[1])] for l in out if re.match(r"denied \d+$", l)}
+
+
+def access_root(path):
+    """The part macOS gives access to: the disk, or the folder in the home folder."""
+    parts = Path(path).parts
+    if len(parts) > 2 and parts[1] == "Volumes":
+        return str(Path(*parts[:3]))
+    try:
+        rel = Path(path).relative_to(HOME).parts
+    except ValueError:
+        return str(path)
+    return str(HOME / rel[0]) if rel else str(path)
 
 
 # ---------------------------------------------------------------- session logs (read only)
@@ -662,8 +701,26 @@ def decide(cfg, st, facts, t, ready):
     for sid in eligible[limit:]:
         rows[sid]["state"], rows[sid]["note"] = "over limit", "at most %d sessions" % limit
 
-    # 3) Check the running ones
     tm = facts["tmux"]
+    # Folders the tmux server cannot read. Dry runs use the result of the last real scan.
+    # Without a server there is nothing to check: the next one starts fresh.
+    denied = set(st.get("no_access") or [])
+    if not tm:
+        denied = set()
+    elif facts.get("probe"):
+        found = probe_access(cfg, {rows[s]["cwd"] for s in wanted})
+        if found is not None:
+            denied = found
+    before = {access_root(d) for d in st.get("no_access") or []}
+    after = {access_root(d) for d in denied}
+    for root in sorted(after - before):
+        log.warning("No access to %s: macOS refuses it to the running sessions' server. "
+                    "To fix: rc-keeper restart --sessions", root)
+    for root in sorted(before - after):
+        log.info("Access to %s is back.", root)
+    st["no_access"] = sorted(denied)
+
+    # 3) Check the running ones
     for sid in list(managed):
         m = managed[sid]
         name = m.get("tmux")
@@ -727,6 +784,14 @@ def decide(cfg, st, facts, t, ready):
         row = rows[sid]
         if m.get("tmux") in tm and not any(a[1] == sid and a[0] == "kill" for a in actions):
             continue
+        if row["cwd"] in denied:
+            # Claude would exit at once; wait until the folder can be read again.
+            row["state"], row["note"] = "no access", "macOS blocks %s" % access_root(row["cwd"])
+            if m:
+                m["blocked"] = True
+            continue
+        if m.pop("blocked", False):
+            m["next_try"], m["attempts"], m["last_error"] = 0, 0, None
         if m.get("next_try") and m["next_try"] > t:
             row["state"] = "failed"
             row["note"] = "%s · retry %s" % (m.get("last_error") or "", fmt_time(m["next_try"]))
@@ -849,6 +914,7 @@ def tick(dry_run=False):
         work = copy.deepcopy(st) if dry_run else st
         ready, why = readiness(cfg)
         facts = observe(cfg)
+        facts["probe"] = not dry_run
         t = now()
         log.disabled = dry_run  # dry runs must not write to the log
         try:
@@ -896,6 +962,10 @@ def cmd_run(args):
     last_why = None
     while not _stop:
         try:
+            WAKE_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        try:
             cfg, st, facts, actions, rows, (ready, why) = tick()
             if not ready and why != last_why:
                 log.info("Waiting: %s", why)
@@ -909,7 +979,7 @@ def cmd_run(args):
             log.exception("Scan error")
             interval = 60
         slept = 0
-        while slept < interval and not _stop:
+        while slept < interval and not _stop and not WAKE_PATH.exists():
             time.sleep(1)
             slept += 1
     log.info("rc-keeper stopped (sessions stay open in tmux).")
@@ -949,6 +1019,26 @@ def service_stop(cfg):
             m["healthy_since"] = None
         save_state(st)
     print("Service and its sessions stopped.")
+    return 0
+
+
+def restart_sessions(cfg):
+    """Restarts only the tmux server, so that sessions start under one with fresh folder access."""
+    if not launchctl_status():
+        print("The service is not running. Use: rc-keeper start")
+        return 1
+    with Locked():
+        st = load_state()
+        run(tmux_cmd(cfg, "kill-server"))
+        for m in st["managed"].values():
+            m.update(started_at=None, healthy_since=None, next_try=0, attempts=0, last_error=None)
+            m.pop("blocked", None)
+        save_state(st)
+    # No tick() here: the new server must be started by the service, because macOS
+    # gives folder access to the program that started it.
+    WAKE_PATH.touch()
+    log.info("Sessions restarted by the user; the service is reopening them.")
+    print("Sessions closed; the service is reopening them.")
     return 0
 
 
@@ -1043,6 +1133,10 @@ def cmd_stop(args):
 
 def cmd_restart(args):
     cfg = load_config()
+    if args.sessions:
+        if args.session:
+            raise SystemExit("Use either --sessions or one session, not both.")
+        return restart_sessions(cfg)
     if not args.session:
         service_stop(cfg)
         return service_start()
@@ -1076,7 +1170,7 @@ def cmd_scan(args):
 
 
 def print_rows(rows, facts, st):
-    order = ["needs input", "live", "starting", "failed", "waiting", "", "over limit", "open in app",
+    order = ["needs input", "no access", "live", "starting", "failed", "waiting", "", "over limit", "open in app",
              "no folder", "old", "stopped", "excluded", "no log"]
     items = sorted(rows.values(), key=lambda r: (order.index(r["state"]) if r["state"] in order else 99,
                                                   -(r["last_activity"] or 0)))
@@ -1103,6 +1197,7 @@ def cmd_status(args):
             "max_sessions": cfg["max_sessions"],
             "keep_all": bool(cfg.get("keep_all")),
             "max_age_days": cfg["max_age_days"],
+            "no_access": sorted({access_root(d) for d in st.get("no_access") or []}),
             "live": sum(1 for r in rows.values() if r["state"] == "live"),
             "others_live": len(facts["others_live"]),
             "sessions": sorted(rows.values(), key=lambda r: -(r["last_activity"] or 0)),
@@ -1117,6 +1212,9 @@ def cmd_status(args):
                                                        fmt_time(st.get("last_tick"))))
     print("Live in rc-keeper: %d/%s · live in apps: %d"
           % (live, "all" if cfg.get("keep_all") else cfg["max_sessions"], len(facts["others_live"])))
+    if st.get("no_access"):
+        print("No access to: %s · to fix: rc-keeper restart --sessions"
+              % ", ".join(sorted({access_root(d) for d in st["no_access"]})))
     print()
     print_rows(rows, facts, st)
 
@@ -1239,6 +1337,9 @@ def main():
                           ("restart", cmd_restart, "restart the service or one session")):
         s = sub.add_parser(name, help=h)
         s.add_argument("session", nargs="?", help="session ID or prefix (none: the service)")
+        if name == "restart":
+            s.add_argument("--sessions", action="store_true",
+                           help="close and reopen all sessions, keep the service (fixes lost folder access)")
         s.set_defaults(func=func)
 
     for name, func, h in (("pin", cmd_pin, "always keep open"),

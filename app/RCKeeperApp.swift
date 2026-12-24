@@ -34,6 +34,7 @@ struct Status: Decodable {
     let keep_all: Bool?
     let live: Int?
     let others_live: Int?
+    let no_access: [String]?
     let sessions: [SessionRow]
 }
 
@@ -50,7 +51,7 @@ enum Group: CaseIterable {
     static func of(_ r: SessionRow) -> Group {
         switch r.state {
         case "needs input": return .waiting
-        case "live", "starting", "failed", "waiting", "": return .kept
+        case "live", "starting", "failed", "no access", "waiting", "": return .kept
         case "open in app": return .desktop
         default: return .other
         }
@@ -174,6 +175,24 @@ final class Model: ObservableObject {
         answering[sid] = nil
     }
 
+    var blocked: [String] { status?.no_access ?? [] }
+    @Published var restarting = false
+
+    /// Closes and reopens all sessions, the cure for lost folder access.
+    func restartSessions() async {
+        restarting = true
+        let (code, _, err) = await CLI.run(["restart", "--sessions"])
+        message = code == 0 ? nil : err.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Keep the spinner until the service has checked the access again (at most ~45 s).
+        for _ in 0..<15 where code == 0 {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await refresh()
+            if blocked.isEmpty && (status?.live ?? 0) > 0 { break }
+        }
+        await refresh()
+        restarting = false
+    }
+
     func act(_ args: [String]) {
         busy = true
         Task {
@@ -244,6 +263,7 @@ struct RCKeeperApp: App {
             // reliably redraw when only a child view observes the model.
             MenuLabel(failed: model.status == nil && model.error != nil,
                       waiting: model.waitingCount,
+                      blocked: !model.blocked.isEmpty,
                       stopped: model.status != nil && !model.serviceRunning)
         }
         .menuBarExtraStyle(.window)
@@ -253,9 +273,10 @@ struct RCKeeperApp: App {
 struct MenuLabel: View {
     let failed: Bool
     let waiting: Int
+    let blocked: Bool
     let stopped: Bool
     var body: some View {
-        if failed {
+        if failed || blocked {
             Image(systemName: "exclamationmark.triangle")
         } else if waiting > 0 {
             Image(systemName: "antenna.radiowaves.left.and.right")
@@ -320,6 +341,7 @@ struct PanelView: View {
 
     var lists: some View {
         VStack(alignment: .leading, spacing: 12) {
+            accessSection
             waitingSection
             section(.kept, rows: model.remoteRows, empty: "No sessions are reachable right now.")
             collapsible(.other, rows: model.rows(.other), open: $showOther)
@@ -352,13 +374,46 @@ struct PanelView: View {
     var dotColor: Color {
         guard let s = model.status else { return .gray }
         if !model.serviceRunning { return .red }
-        if !s.ready || model.waitingCount > 0 { return .orange }
+        if !s.ready || model.waitingCount > 0 || !model.blocked.isEmpty { return .orange }
         return .green
     }
 
     var serviceText: String {
         guard model.status != nil else { return "…" }
         return model.serviceRunning ? "Running" : "Stopped"
+    }
+
+    // Folders macOS no longer lets the sessions read. Restarting closes every session
+    // for a moment, so it is the user's click, never automatic.
+    @ViewBuilder var accessSection: some View {
+        if !model.blocked.isEmpty || model.restarting {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(model.blocked.isEmpty ? "Reopening sessions"
+                        : "No access to " + model.blocked.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "),
+                      systemImage: "externaldrive.badge.exclamationmark")
+                    .font(.subheadline.bold()).foregroundStyle(.red)
+                if model.restarting {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Closing and reopening the sessions…").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(height: 22)
+                } else {
+                    Text("macOS blocks it, so sessions there cannot open. First check that RC Keeper is allowed under Files & Folders. Then restart the sessions: RC Keeper's \(model.status?.live ?? 0) open sessions close and reopen, and any work in progress stops.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Restart sessions") { Task { await model.restartSessions() } }
+                            .buttonStyle(.borderedProminent)
+                        Button("Files & Folders…") {
+                            NSWorkspace.shared.open(URL(string:
+                                "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
+                        }
+                    }
+                }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.08)))
+        }
     }
 
     // Sessions waiting for an answer: at the top, with a clear button
@@ -492,6 +547,7 @@ struct PanelView: View {
             case "live": return ("checkmark.circle.fill", .green)
             case "starting", "": return ("arrow.triangle.2.circlepath", .blue)
             case "failed": return ("xmark.octagon.fill", .red)
+            case "no access": return ("lock.fill", .red)
             case "waiting": return ("hourglass", .orange)
             case "open in app": return ("macwindow", .green)
             case "stopped": return ("pause.circle", .secondary)
